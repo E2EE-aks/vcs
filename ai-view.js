@@ -13,9 +13,10 @@
     puter:     { n:'Claude — Sign in (no API key)', model:'claude-sonnet-4-5', hint:'', login:true },
     anthropic: { n:'Claude (Anthropic)', model:'claude-sonnet-5-5', hint:'Key starts with sk-ant-… (console.anthropic.com)' },
     openai:    { n:'ChatGPT (OpenAI)',   model:'gpt-4o-mini',       hint:'Key starts with sk-… (platform.openai.com)' },
+    custom:    { n:'Custom / other (own URL)', model:'claude-sonnet-5-5', hint:'Any key (e.g. fm_…) — also enter the Base URL given by that service', custom:true },
     gemini:    { n:'Gemini (Google)',    model:'gemini-3.8-flash',  hint:'Key starts with AIza… (aistudio.google.com)' }
   };
-  var C = { provider:'puter', key:'', model:'', system:'' };   // settings (this device only)
+  var C = { provider:'puter', key:'', model:'', system:'', base:'', fmt:'openai' };   // settings (this device only)
   var M = [];                                                     // chat: [{role:'user'|'assistant', text}]
   var st = { busy:false, edit:false, err:'', ctl:null, timedOut:false, models:[], mBusy:false };
   try { var s0 = JSON.parse(localStorage.getItem(KEY) || '{}'); if (s0 && typeof s0 === 'object') for (var k in C) if (typeof s0[k] === 'string') C[k] = s0[k]; } catch(e){}
@@ -77,7 +78,7 @@
     if (!m || (OLD[C.provider] && OLD[C.provider].indexOf(m) > -1)) return PROV[C.provider].model;
     return m;
   }
-  function guess(k){ k = String(k || '').trim(); if (!k) return ''; return /^sk-ant-/.test(k) ? 'anthropic' : /^AIza/.test(k) ? 'gemini' : /^sk-/.test(k) ? 'openai' : ''; }
+  function guess(k){ k = String(k || '').trim(); if (!k) return ''; return /^sk-ant-/.test(k) ? 'anthropic' : /^AIza/.test(k) ? 'gemini' : /^sk-/.test(k) ? 'openai' : /^fm_/.test(k) ? 'custom' : ''; }
 
   var css = document.createElement('style');
   css.textContent = [
@@ -130,6 +131,17 @@
       opt.headers = { 'content-type':'application/json', 'x-api-key':key, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' };
       body = { model:mdl, max_tokens:2048, messages: hist.map(function(m){ return { role:m.role, content:m.text }; }) };
       if (sys) body.system = sys;
+    } else if (p === 'custom'){
+      if (!baseUrl()) throw new Error('Enter the Base URL of this service in ⚙️ Key / model.');
+      url = customUrl('chat'); opt.headers = customHeaders();
+      if (C.fmt === 'anthropic'){
+        body = { model:mdl, max_tokens:2048, messages: hist.map(function(m){ return { role:m.role, content:m.text }; }) };
+        if (sys) body.system = sys;
+      } else {
+        var cm = hist.map(function(m){ return { role:m.role, content:m.text }; });
+        if (sys) cm.unshift({ role:'system', content:sys });
+        body = { model:mdl, messages:cm };
+      }
     } else if (p === 'openai'){
       url = 'https://api.openai.com/v1/chat/completions';
       opt.headers = { 'content-type':'application/json', 'authorization':'Bearer ' + key };
@@ -155,8 +167,8 @@
           throw new Error(msg);
         }
         var out = '';
-        if (p === 'anthropic') out = (j.content || []).map(function(b){ return b && b.type === 'text' ? b.text : ''; }).join('');
-        else if (p === 'openai') out = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '';
+        if (p === 'anthropic' || (p === 'custom' && C.fmt === 'anthropic')) out = (j.content || []).map(function(b){ return b && b.type === 'text' ? b.text : ''; }).join('');
+        else if (p === 'openai' || p === 'custom') out = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '';
         else out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map(function(x){ return x.text || ''; }).join('');
         if (!out) throw new Error('The AI sent an empty reply.');
         return out;
@@ -164,11 +176,25 @@
     });
   }
 
+  function baseUrl(){ return String(C.base || '').trim().replace(/\/+$/, ''); }
+  function customUrl(path){   // path: 'chat' | 'models'
+    var b = baseUrl();
+    if (C.fmt === 'anthropic') { if (path === 'models') return b.replace(/\/v1\/messages$/, '') .replace(/\/v1$/, '') + '/v1/models'; return /\/messages$/.test(b) ? b : b.replace(/\/v1$/, '') + '/v1/messages'; }
+    if (path === 'models') return b.replace(/\/chat\/completions$/, '').replace(/\/models$/, '') + '/models';
+    return /\/chat\/completions$/.test(b) ? b : b + (/\/v\d+$/.test(b) ? '' : '/v1') + '/chat/completions';
+  }
+  function customHeaders(){
+    var key = C.key.trim();
+    if (C.fmt === 'anthropic') return { 'content-type':'application/json', 'x-api-key':key, 'authorization':'Bearer ' + key, 'anthropic-version':'2023-06-01' };
+    return { 'content-type':'application/json', 'authorization':'Bearer ' + key };
+  }
+
   function listModels(){
     var p = C.provider, key = C.key.trim(), url, h = {};
     if (p === 'puter'){ st.models = PUTER_MODELS.slice(); st.err = ''; return draw(); }
     if (!key || st.mBusy) return;
     if (p === 'anthropic'){ url = 'https://api.anthropic.com/v1/models?limit=100'; h = { 'x-api-key':key, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' }; }
+    else if (p === 'custom'){ if (!baseUrl()){ st.err = 'Enter the Base URL first (⚙️ Key / model).'; return draw(); } url = customUrl('models'); h = customHeaders(); delete h['content-type']; }
     else if (p === 'openai'){ url = 'https://api.openai.com/v1/models'; h = { 'authorization':'Bearer ' + key }; }
     else { url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200'; h = { 'x-goog-api-key':key }; }
     st.mBusy = true; st.err = ''; st.models = []; draw();
@@ -191,7 +217,7 @@
     if (!C.key.trim() || (C.provider === 'puter' && C.key !== 'puter-login')){ st.edit = true; st.err = C.provider === 'puter' ? 'First sign in.' : 'First enter your API key.'; draw(); return; }
     M.push({ role:'user', text:text }); saveHist();
     ta.value = ''; st.busy = true; st.err = ''; log(true);
-    ask().then(function(out){ M.push({ role:'assistant', text:out }); saveHist(); })
+    Promise.resolve().then(ask).then(function(out){ M.push({ role:'assistant', text:out }); saveHist(); })
       .catch(function(e){
         var m = (e && e.message) || 'Request failed';
         if (e && e.name === 'AbortError') m = st.timedOut ? 'No reply in 60 seconds. This model may be slow or unavailable. Tap 🔍 Models and pick another one.' : '';
@@ -232,7 +258,8 @@
         '<div class="ai-field"><label for="aiProv">AI provider</label><select class="select" id="aiProv" style="width:100%">' +
           Object.keys(PROV).map(function(k){ return '<option value="' + k + '"' + (k === C.provider ? ' selected' : '') + '>' + PROV[k].n + '</option>'; }).join('') + '</select></div>' +
         (p.login ? '<div class="ai-field"><button type="button" class="btn" id="aiPuter" style="width:100%"' + (st.busy ? ' disabled' : '') + '>' + (st.busy ? 'Opening login…' : '🔐 Sign in to use Claude') + '</button><div class="muted" style="font-size:12px;margin-top:6px">A Puter login window opens. Create a free account or sign in — no API key needed.</div></div>' : '') +
-        (p.login ? '' : '<div class="ai-field"><label for="aiKey">API key</label><input class="input" id="aiKey" type="text" name="ks-ai-key" autocomplete="off" data-lpignore="true" data-1p-ignore="true" style="-webkit-text-security:disc" autocapitalize="off" spellcheck="false" placeholder="Paste your API key here" value="' + esc(C.key) + '"><div class="muted" style="font-size:12px;margin-top:4px">' + esc(p.hint) + '</div></div>') +
+        (p.custom ? '<div class="ai-field"><label for="aiBase">Base URL <span class=\"muted\">(from your key provider)</span></label><input class=\"input\" id=\"aiBase\" autocomplete=\"off\" autocapitalize=\"off\" spellcheck=\"false\" placeholder=\"https://api.example.com/v1\" value=\"' + esc(C.base) + '\"></div><div class=\"ai-field\"><label for=\"aiFmt\">API type</label><select class=\"select\" id=\"aiFmt\" style=\"width:100%\"><option value=\"openai\"' + (C.fmt !== 'anthropic' ? ' selected' : '') + '>OpenAI-compatible (most common)</option><option value=\"anthropic\"' + (C.fmt === 'anthropic' ? ' selected' : '') + '>Anthropic-compatible (/v1/messages)</option></select></div>' : '') +
+        (p.login ? '' : '<div class=\"ai-field\"><label for=\"aiKey\">API key</label><input class="input" id="aiKey" type="text" name="ks-ai-key" autocomplete="off" data-lpignore="true" data-1p-ignore="true" style="-webkit-text-security:disc" autocapitalize="off" spellcheck="false" placeholder="Paste your API key here" value="' + esc(C.key) + '"><div class="muted" style="font-size:12px;margin-top:4px">' + esc(p.hint) + '</div></div>') +
         '<div class="ai-field"><label for="aiModel">Model <span class="muted">(empty = ' + esc(p.model) + ')</span></label><input class="input" id="aiModel" autocomplete="off" autocapitalize="off" placeholder="' + esc(p.model) + '" value="' + esc(C.model) + '"></div>' +
         '<div class="ai-field"><label for="aiSys">Instructions for the AI <span class="muted">(optional)</span></label><textarea class="input" id="aiSys" rows="2" placeholder="e.g. Reply in Hinglish, keep answers short.">' + esc(C.system) + '</textarea></div>' +
         '<div class="ai-row" style="margin-top:12px">' + (p.login ? '' : '<button type="button" class="btn" id="aiSave">Save key</button>') + (p.login ? '<button type="button" class="btn" id="aiSaveOpt">Save</button>' : '') +
@@ -260,7 +287,7 @@
       if (t.dataset && t.dataset.m){ C.model = t.dataset.m; saveCfg(); st.models = []; st.err = ''; try { toast('Model: ' + C.model); } catch(x){} return draw(); }
       if (t.id === 'aiModels') return listModels();
       if (t.id === 'aiPuter') return puterSignIn();
-      if (t.id === 'aiSaveOpt'){ C.model = ($('#aiModel').value || '').trim(); C.system = ($('#aiSys').value || '').trim(); saveCfg(); st.edit = !C.key; st.err = C.key ? '' : 'Sign in first.'; return draw(); }
+      if (t.id === 'aiSaveOpt'){ if ($('#aiBase')) C.base = ($('#aiBase').value || '').trim(); if ($('#aiFmt')) C.fmt = $('#aiFmt').value; C.model = ($('#aiModel').value || '').trim(); C.system = ($('#aiSys').value || '').trim(); saveCfg(); st.edit = !C.key; st.err = C.key ? '' : 'Sign in first.'; return draw(); }
       if (t.id === 'aiSend') return send();
       if (t.id === 'aiEdit'){ st.edit = true; st.err = ''; return draw(); }
       if (t.id === 'aiCancel'){ st.edit = false; st.err = ''; return draw(); }
@@ -273,7 +300,7 @@
       if (t.id === 'aiSave'){
         var key = ($('#aiKey').value || '').trim();
         if (key.length < 12){ st.err = 'That does not look like a full API key.'; return draw2(); }
-        C.provider = guess(key) || $('#aiProv').value; C.key = key; C.model = ($('#aiModel').value || '').trim(); C.system = ($('#aiSys').value || '').trim();
+        var sel = $('#aiProv').value; C.provider = sel === 'custom' ? 'custom' : (guess(key) || sel); C.key = key; if ($('#aiBase')) C.base = ($('#aiBase').value || '').trim(); if ($('#aiFmt')) C.fmt = $('#aiFmt').value; if (C.provider === 'custom' && !C.base){ st.err = 'Enter the Base URL of your key provider.'; C.key = ''; return draw2(); } C.model = ($('#aiModel').value || '').trim(); C.system = ($('#aiSys').value || '').trim();
         saveCfg(); st.edit = false; st.err = '';
         try { toast('API key saved on this device'); } catch(x){}
         draw();
