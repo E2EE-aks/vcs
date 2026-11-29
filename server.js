@@ -247,7 +247,7 @@ function makeApp(store, env) {
     const z = await srcZipGet();
     return { code: 200, headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="' + z.name + '"', 'Content-Length': z.buf.length, 'Cache-Control': 'no-store' }, body: z.buf };
   }
-  const WA = require('./wa-server')({ env, warn, alertTo: () => vwTo(), sign, enc, dec, withWb: fn => withWb(fn), notify: (uid, m) => PUSH.send(uid, m), deploy: (f, m, op) => globalThis.WA_DEPLOY_(f, m, op), zip: () => srcZipGet(), zipLink: () => srcLink(), renderDeploys: async () => (RD.key && RD.svc) ? rdApi('GET', '/services/' + encodeURIComponent(RD.svc) + '/deploys?limit=8') : null });   // notify = phone notification for a new WhatsApp message
+  const WA = require('./wa-server')({ env, warn, payShot: (id, buf, mime) => payShotCore(id, buf, mime), alertTo: () => vwTo(), sign, enc, dec, withWb: fn => withWb(fn), notify: (uid, m) => PUSH.send(uid, m), deploy: (f, m, op) => globalThis.WA_DEPLOY_(f, m, op), zip: () => srcZipGet(), zipLink: () => srcLink(), renderDeploys: async () => (RD.key && RD.svc) ? rdApi('GET', '/services/' + encodeURIComponent(RD.svc) + '/deploys?limit=8') : null });   // notify = phone notification for a new WhatsApp message
 
   const YT = require('./yt-server')({ env, warn, sign, dl: () => WA.dl() });
   let vcsMirror = null;                                                                     // set below: copies the app's alerts to WhatsApp
@@ -357,7 +357,7 @@ function makeApp(store, env) {
       } catch (e) { warn('invoice mail failed: ' + e.message); }     // a mail problem must never undo a verified payment
     }
     try {                                                           // WhatsApp: "payment received" with the Order ID (only if this user's number is linked to the bot)
-      await WA.notifyUser(o.uid, '✅ *Payment mil gaya*\n\n🧾 Order ID: *' + o.id + '*\n📦 ' + o.planName + '\n💰 Amount: ₹' + o.price + (ev.txn ? '\n🔖 Txn: ' + ev.txn : '') + '\n🕒 ' + ist + '\n\n' + (o.kind === 'gate' ? 'Ab website par login kholo — login apne aap khul jayega.' : 'Aapka plan active ho gaya hai.'));
+      await WA.notifyUser(o.uid, '✅ *Payment mil gaya*\n\n🧾 Order ID: *' + o.id + '*\n📦 ' + o.planName + '\n💰 Amount: ₹' + o.price + (ev.txn ? '\n🔖 Txn: ' + ev.txn : '') + '\n🕒 ' + ist + '\n\n' + (o.kind === 'gate' ? 'Payment verify ho gaya ✅ Aapka account chalu hai — website par login apne aap khul jayega, aur yahin bot bhi chalu hai (*help* bhejo).' : 'Aapka plan active ho gaya hai.'));
     } catch (e) { warn('pay whatsapp failed: ' + (e && e.message)); }
     return { paid: true, order: o.id };
   }
@@ -478,7 +478,7 @@ function makeApp(store, env) {
         if (!st.r) {
           if (p.type === 'credit') {                                                  // a customer's payment: the UPI note carries "Order VCS..." -> verify it, open the account, log the user in
             try {
-              const oid = await withWb(async () => { const hay = (subj + '\n' + btxt).toUpperCase(), o = ordersGet().find(x => x.status !== 'paid' && hay.includes(x.id));
+              const oid = await withWb(async () => { const hay = (subj + '\n' + btxt).toUpperCase(), o = ordersGet().find(x => x.status !== 'paid' && Date.now() - x.t < 3 * 3600e3 && ((p.ref && x.ref === p.ref) || hay.includes(x.id)));   // by the Order ID in the UPI note, or by the reference number from the user's screenshot
                 if (!o) return ''; const r = await orderPaid({ orderId: o.id, amount: p.amount, txn: p.ref }); return r && r.paid ? o.id : ''; });
               if (oid) led = '🧾 Order *' + oid + '* verify ho gaya — user ka account activate ✅';
             } catch (e) { warn('Bank order verify', e && e.message); }
@@ -505,6 +505,54 @@ function makeApp(store, env) {
     finally { bankBusy = false; }
   }
   { const t = setInterval(() => bankWatch().catch(() => {}), 60000); if (t.unref) t.unref(); }
+
+  // ---------- Joining payment by QR + SCREENSHOT: the user pays the QR and sends the screenshot (website or WhatsApp). The reference number (UTR) on it is read
+  // by Gemini and matched with the Kotak credit mail in Gmail. Match -> payment done, account opens, "payment mil gaya" message, sign-in opens by itself.
+  // Mail not there yet -> the order waits with that reference number and the bank watcher above completes it the moment the mail arrives.
+  const bankUid = () => {
+    if (mailRefreshOf(BANK.uid)) return BANK.uid;
+    const pr = globalThis.PropertiesService.getScriptProperties().getProperties(), k = Object.keys(pr).find(x => x.indexOf('MAIL_TOK_') === 0 && pr[x]);
+    return k ? k.slice(9) : '';
+  };
+  async function bankFindCredit(ref, price) {
+    const u = bankUid(); if (!u) return null;
+    const list = await gmail(u, 'messages?maxResults=10&q=' + encodeURIComponent('newer_than:2d ' + ref));
+    for (const x of (list.messages || [])) {
+      const m = await gmail(u, 'messages/' + x.id + '?format=full'), out = { html: '', text: '', files: [] }; mailBody(m.payload, out);
+      const tx = out.html ? bankP.toText(out.html) : out.text, p = bankP.parse(mailHdr(m, 'From'), mailHdr(m, 'Subject'), tx);
+      if (p && p.bank === 'Kotak' && p.type === 'credit' && (p.ref === ref || tx.includes(ref)) && p.amount + 0.001 >= price && Date.now() - Number(m.internalDate) < 2 * 3600e3) return p;   // a fresh credit only
+    }
+    return null;
+  }
+  async function payShotCore(accId, buf, mime) {
+    const G = globalThis, price = Number(G.PAYG_PRICE_) || 1, bad = msg => ({ ok: true, bad: true, msg });
+    if (!(await withWb(() => G.payGatePending_(accId)))) return { ok: true, paid: true, msg: 'Joining payment pehle hi ho chuka hai.' };
+    let shot; try { shot = await WA.readShot(buf, mime); } catch (e) { return bad('Screenshot padh nahi paya: ' + String((e && e.message) || e).slice(0, 120)); }
+    if (shot.status === 'failed') return bad('Screenshot me payment *failed* dikh raha hai. Payment poora hone ke baad ka screenshot bhejo.');
+    if (!shot.ref) return bad('Screenshot me reference (UTR) number nahi dikha. Poora, saaf screenshot bhejo jisme 12-digit UTR / UPI Ref No. dikhe.');
+    const ref = shot.ref, now = Date.now();
+    const oid = await withWb(() => {
+      const list = ordersGet();
+      if (list.some(x => x.status === 'paid' && x.txn === ref)) return 'USED';
+      if (list.filter(x => x.uid === accId && now - x.t < 3600e3).length >= 12) return 'MANY';
+      list.forEach(x => { if (x.uid === accId && x.status === 'created') x.status = 'expired'; });
+      const o = { id: newOrderId(), uid: accId, kind: 'gate', planId: '', planName: 'Joining payment', days: 0, price, status: 'created', t: now, ref };
+      list.push(o); ordersSave(list); return o.id;
+    });
+    if (oid === 'USED') return bad('Ye reference number pehle use ho chuka hai.');
+    if (oid === 'MANY') return bad('Bahut zyada koshish ho gayi. Thodi der baad try karo.');
+    let hit = null; try { hit = await bankFindCredit(ref, price); } catch (e) { warn('Pay screenshot Gmail', e && e.message); }
+    if (!hit) return { ok: true, pending: true, ref, orderId: oid };
+    const r = await withWb(() => orderPaid({ orderId: oid, amount: hit.amount, txn: ref }));
+    if (r && r.paid) return { ok: true, paid: true, orderId: oid, status: 'paid', price, planName: 'Joining payment', txn: ref, paidAt: Date.now() };
+    return { ok: true, pending: true, ref, orderId: oid };
+  }
+  async function payShotRoute(req) {
+    const acc = await withWb(() => orderWho(req));
+    const raw = String(req.image || '').replace(/^data:[^,]*,/, ''), buf = Buffer.from(raw, 'base64');
+    if (buf.length < 1000 || buf.length > 6 * 1048576) globalThis.fail_('Screenshot sahi nahi hai ya bahut bada hai.');
+    return payShotCore(acc.id, buf, String(req.mime || 'image/jpeg'));
+  }
 
   // ---------- Fingerprint / Face / screen-lock unlock (WebAuthn passkeys) ----------
   // The phone's own biometric check happens on the device; the server only stores a PUBLIC key per device
@@ -1946,6 +1994,11 @@ function makeApp(store, env) {
     if (!r || (r.action !== 'chatLive' && r.action !== 'chatTyping')) return null;
     return Promise.resolve().then(() => r.action === 'chatTyping' ? chatTypingRoute(r) : chatLiveRoute(r)).catch(errOut);
   };
+  const fastPayShot = body => {                        // reads a payment screenshot (Gemini) and looks in Gmail: slow calls, so they run outside the sheet queue
+    let r; try { r = JSON.parse(body); } catch (e) { return null; }
+    if (!r || r.action !== 'payShot') return null;
+    return Promise.resolve().then(() => payShotRoute(r)).catch(errOut);
+  };
   const fastMail = body => {                           // Gmail calls go to Google, so they never wait behind (or hold up) sheet saves
     let r; try { r = JSON.parse(body); } catch (e) { return null; }
     if (!r || !MAIL_ACTIONS.has(r.action)) return null;
@@ -2009,7 +2062,7 @@ function makeApp(store, env) {
   };
   const handle0 = body => {
     const tr = live.begin(body), fin = r => { live.end(tr, r); return r; }, crash = e => { live.end(tr, { ok: false, code: 'CRASH', error: e && e.message }, true); throw e; };
-    const fast = live.within(tr, () => fastExp(body) || fastCall(body) || fastLive(body) || fastMail(body) || fastTg(body) || fastWa(body) || fastYt(body) || fastPush(body) || fastSites(body) || fastTools(body) || fastStock(body) || fastVw(body) || fastMetro(body) || fastRtc(body) || fastTr(body) || fastRingtone(body));
+    const fast = live.within(tr, () => fastExp(body) || fastCall(body) || fastLive(body) || fastMail(body) || fastPayShot(body) || fastTg(body) || fastWa(body) || fastYt(body) || fastPush(body) || fastSites(body) || fastTools(body) || fastStock(body) || fastVw(body) || fastMetro(body) || fastRtc(body) || fastTr(body) || fastRingtone(body));
     if (fast) { live.started(tr); return fast.then(fin, crash); }                         // fast lane: never waits behind sheet saves
     const job = () => live.within(tr, () => { live.started(tr); return run(body); });
     return (chain = chain.then(job, job)).then(fin, crash);

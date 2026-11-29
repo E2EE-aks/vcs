@@ -108,6 +108,33 @@ async function payUpiRun(body, say, onPaid){
   }, 4000);
   window.location.href = r.upiUrl;                                  // opens GPay / PhonePe / Paytm / BHIM with everything filled in
 }
+/* ---------- payment SCREENSHOT: the reference number (UTR) on it is read by the server and matched with the bank mail ---------- */
+function payShotImg(file){                                              // photo -> small JPEG (base64) so the upload stays light
+  return new Promise((res, rej) => {
+    const im = new Image(), u = URL.createObjectURL(file);
+    im.onload = () => { const k = Math.min(1, 1400 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+      c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u); res(c.toDataURL('image/jpeg', .82).split(',')[1]); };
+    im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('Ye photo khul nahi payi. Dusra screenshot try karo.')); };
+    im.src = u;
+  });
+}
+async function payShotRun(body, say, onPaid){
+  payUpiStop();
+  say('🔎 Screenshot check ho raha hai… (10-20 second)', 'wait');
+  const r = await api('payShot', Object.assign({ mime:'image/jpeg' }, body));
+  if (r.paid && r.orderId){ say(payReceipt(r), 'ok', true); onPaid(r); return; }
+  if (r.paid){ say(r.msg || '✅ Payment ho chuka hai.', 'ok'); onPaid(r); return; }
+  if (r.bad){ say('❌ ' + r.msg, 'bad'); return; }
+  say(`⏳ Reference number <b>${esc(r.ref)}</b> mil gaya. Bank ka payment mail aate hi login apne aap khul jayega…`, 'wait', true);
+  const t0 = Date.now();
+  PAYPOLL = setInterval(async () => {
+    if (Date.now() - t0 > 1800 * 1000){ payUpiStop(); say('⌛ Payment abhi bank mail me nahi mila. Thodi der baad screenshot dobara bhejo.', 'bad'); return; }
+    try{
+      const s = await callServer({ action:'payOrderStatus', token:S.token, username:body.username, password:body.password, orderId:r.orderId });
+      if (s && s.ok && s.status === 'paid'){ payUpiStop(); say(payReceipt(s), 'ok', true); onPaid(s); }
+    }catch(e){}
+  }, 4000);
+}
 /* ---------- 24-hour trial over: payment reminder (login still works, actions are blocked) ---------- */
 const EXP_MSG = 'Please choose any plan to continue this account';
 function expMsgAdmin(){
@@ -277,13 +304,25 @@ function showPayGate(u, p, price){
     <h3 style="margin:0 0 6px">💳 ₹${price} payment karo</h3>
     <p style="margin:0 0 10px;font-size:calc(14px*var(--fs))">Login karne ke liye pehle <b>₹${price}</b> ka payment karo. Neeche wala QR kisi bhi UPI app se scan karo.</p>
     <div style="text-align:center;background:#fff;border-radius:12px;padding:8px"><img src="pay-qr.png" alt="Payment QR" style="width:100%;max-width:300px;height:auto"></div>
-    <p style="margin:10px 0 6px;font-size:calc(13.5px*var(--fs))">Ya seedha apne UPI app se pay karo. <b>UTR likhne ki zaroorat nahi</b> — payment apne aap verify ho jayega.</p>
+    <p style="margin:10px 0 6px;font-size:calc(13.5px*var(--fs))">Pay karne ke baad <b>payment ka screenshot</b> upload karo. Screenshot ke reference number se payment apne aap verify hoga aur login khul jayega.</p>
     <div id="pgMsg" style="margin:8px 0;font-size:calc(13.5px*var(--fs));display:none"></div>
-    <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn" id="pgGo" style="flex:1">📲 UPI app se pay karo</button><button type="button" class="btn ghost" id="pgX">Band</button></div>
+    <input type="file" id="pgFile" accept="image/*" style="display:none">
+    <div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="btn" id="pgShot" style="flex:1">📷 Payment ka screenshot bhejo</button><button type="button" class="btn ghost" id="pgX">Band</button></div>
+    <div style="text-align:center;margin-top:8px"><button type="button" class="btn ghost sm" id="pgGo">📲 Ya UPI app se seedha pay karo</button></div>
   </div>`;
   document.body.appendChild(ov);
   const msg = (t, ok) => { const m = $('#pgMsg'); m.style.display = t ? 'block' : 'none'; m.style.color = ok ? '#15803d' : 'var(--bad,#b91c1c)'; m.textContent = t || ''; };
   $('#pgX').onclick = () => { payUpiStop(); ov.remove(); };
+  const pgSay = (m, k, html) => { const e = $('#pgMsg'); e.style.display = 'block'; e.style.color = k === 'ok' ? '#15803d' : k === 'bad' ? 'var(--bad,#b91c1c)' : ''; if (html) e.innerHTML = m; else e.textContent = m; };
+  const pgDone = () => { setTimeout(() => { payUpiStop(); ov.remove(); $('#lu').value = u; $('#lp').value = p; $('#loginBtn').click(); }, 5000); };   // payment verified -> sign in straight away
+  $('#pgShot').onclick = () => $('#pgFile').click();
+  $('#pgFile').onchange = async ev => {
+    const f = ev.target.files && ev.target.files[0]; ev.target.value = ''; if (!f) return;
+    const b = $('#pgShot'); b.disabled = true;
+    try{ await payShotRun({ username:u, password:p, image: await payShotImg(f) }, pgSay, pgDone); }
+    catch(e){ pgSay(e.message || 'Screenshot bheja nahi ja saka.', 'bad'); }
+    finally { b.disabled = false; }
+  };
   $('#pgGo').onclick = async () => {
     const b = $('#pgGo'); b.disabled = true; msg('');
     const say = (m, k, html) => { const e = $('#pgMsg'); e.style.display = 'block'; e.style.color = k === 'ok' ? '#15803d' : k === 'bad' ? 'var(--bad,#b91c1c)' : ''; if (html) e.innerHTML = m; else e.textContent = m; };

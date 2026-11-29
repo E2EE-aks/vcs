@@ -721,7 +721,7 @@ function login_(req) {
   }
   if (payGatePending_(acc.id)) {
     logLogin_(acc, uname, 'Blocked', 'Joining payment pending', info);
-    fail_('Pehle ₹' + PAYG_PRICE_ + ' payment karo — "Pay with UPI app" dabao ya QR scan karo. Payment apne aap verify hoga, UTR nahi chahiye.', 'PAYGATE');
+    fail_('Pehle ₹' + PAYG_PRICE_ + ' payment karo — QR scan karke pay karo aur payment ka screenshot upload karo. Reference number se payment apne aap verify hoga.', 'PAYGATE');
   }
   if (false && acc.needLoc) {
     // Only the DEVICE's own location counts (GPS / network). A guess from the IP address is never accepted - it can be hundreds of km off.
@@ -2399,7 +2399,7 @@ function payRequest_(req) {                                // the user says "I h
   var c = payCfg_(), plan = null;
   c.plans.forEach(function (p) { if (p.id === String(req.planId || '')) plan = p; });
   if (!plan) fail_('Please choose a plan.');
-  fail_('UTR / transaction ID dene ki zaroorat nahi. "Pay with UPI app" dabao - payment apne aap verify hoga.');
+  fail_('UTR type karne ki zaroorat nahi. Payment ka screenshot bhejo - reference number se payment apne aap verify hoga.');
   var utr = String(req.utr || '').trim().slice(0, 40), note = String(req.note || '').trim().slice(0, 200);
   var list = payReqs_();
   if (list.some(function (x) { return x.uid === CTX.uid && x.status === 'pending'; })) fail_('Your payment request is already waiting for the admin. Please wait.');

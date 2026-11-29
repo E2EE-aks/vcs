@@ -488,7 +488,7 @@ module.exports = function makeWhatsApp(o) {
   const botRun = (fn, acc, sec, edit) => withWb(() => {
     const set = globalThis.readSettings_().values, a = globalThis.getAccount_(acc || 'ADMIN', set);
     if (!a || a.active === false) throw new Error('Is number ka account nahi mila ya band hai.');
-    if (globalThis.payGatePending_ && globalThis.payGatePending_(a.id)) throw new Error('Pehle ₹' + (globalThis.PAYG_PRICE_ || 1) + ' joining payment verify karo: website par Sign in karo, "Pay with UPI app" dabao, payment apne aap verify hoga (UTR nahi chahiye).');
+    if (globalThis.payGatePending_ && globalThis.payGatePending_(a.id)) throw new Error('Pehle ₹' + (globalThis.PAYG_PRICE_ || 1) + ' payment karo: QR scan karke pay karo aur payment ka *screenshot yahin bhejo*. Screenshot ke reference number se payment verify hokar account apne aap chalu ho jayega.');
     if (sec) { const lv = (a.perms || {})[sec]; if (!(lv === 'edit' || (!edit && lv === 'view'))) throw new Error('Is account ko ' + (sec === 'att' ? 'attendance' : sec === 'rack' ? 'rack mapping' : 'expense') + (edit ? ' edit karne' : ' dekhne') + ' ki permission nahi hai.'); }
     globalThis.buildCtx_(a.id);
     return fn(a);
@@ -823,7 +823,7 @@ module.exports = function makeWhatsApp(o) {
   async function unlSendQr(s, to) {                                    // the ₹ joining-payment QR, as a picture in the same WhatsApp chat
     try {
       const price = globalThis.PAYG_PRICE_ || 1, img = fs.readFileSync(path.join(__dirname, 'pay-qr.png'));
-      await s.sock.sendMessage(to, { image: img, caption: '💳 *₹' + price + ' joining payment*\n\nScan this QR with any UPI app and pay *₹' + price + '*.\n\nOr open the website, sign in and tap *Pay with UPI app*. No UTR needed — the payment is verified automatically, you get the *Order ID* here on WhatsApp and your login opens.\n\n' + (env.WA_SITE_URL || 'https://aks13.vercel.app/') });
+      await s.sock.sendMessage(to, { image: img, caption: '💳 *₹' + price + ' joining payment*\n\nScan this QR with any UPI app and pay *₹' + price + '*.\n\nAfter paying, *send the payment screenshot right here* (or upload it on the website). The reference number on it is checked automatically — your account opens and you get a message here.\n\n' + (env.WA_SITE_URL || 'https://aks13.vercel.app/') });
     } catch (e) { warn('WhatsApp pay QR', e && e.message); }
   }
   async function unlStep(s, jid, low, t, num, cur, say) {
@@ -883,7 +883,7 @@ module.exports = function makeWhatsApp(o) {
       botState.delete(jid);
       if (!me) return bad('Account ban gaya par link nahi hua. *help* bhej kar Login karo.');
       await unlBind(num, me.id, me.name);
-      await say('🎉 *Account ban gaya*\n👤 ' + me.name + '\n🆔 ' + cur.user + '\n📧 ' + cur.email + '\n\nAdmin ko bata diya gaya hai.\n\n💳 *Pehle ₹' + (globalThis.PAYG_PRICE_ || 1) + ' payment karo:* website par Sign in karo aur *Pay with UPI app* dabao (ya QR scan karo). UTR daalna nahi hai — payment apne aap verify hoga, Order ID yahin WhatsApp par aayega aur login khul jayega. Uske baad admin jo access dega wahi options *help* me dikhenge.\n\n_Safety ke liye apna password wala message chat se delete kar do._');
+      await say('🎉 *Account ban gaya*\n👤 ' + me.name + '\n🆔 ' + cur.user + '\n📧 ' + cur.email + '\n\nAdmin ko bata diya gaya hai.\n\n💳 *Pehle ₹' + (globalThis.PAYG_PRICE_ || 1) + ' payment karo:* QR scan karke pay karo, phir payment ka *screenshot yahin bhejo* (ya website par upload karo). Screenshot ke reference number se payment apne aap verify hoga, yahin message aayega aur login khul jayega. Uske baad admin jo access dega wahi options *help* me dikhenge.\n\n_Safety ke liye apna password wala message chat se delete kar do._');
       return unlSendQr(s, jid);
     }
   }
@@ -1217,6 +1217,43 @@ module.exports = function makeWhatsApp(o) {
       if (r.status !== 404) break;                                       // only a retired / unknown model id is worth trying the next one
     }
     throw new Error(err);
+  }
+  /* Payment screenshot -> the bank reference (UTR / UPI Ref No.) printed on it, read by Gemini with the same key as voice notes. */
+  const SHOT_PROMPT = 'This is a screenshot of a UPI payment confirmation (Google Pay, PhonePe, Paytm, BHIM, a bank app ...). Find the bank reference number of the payment. It is called "UPI transaction ID", "UTR", "UPI Ref No", "UPI reference ID" or "Reference number" and is usually 12 digits. Do NOT use the app\'s own transaction id that starts with letters (for example T2511...). Reply with JSON only, no other words: {"ref":"<digits only, or empty if not visible>","amount":<number, 0 if not visible>,"status":"success|failed|pending"}';
+  async function readShot(buf, mime) {
+    const key = await VOX_KEY.get(); if (!key) throw new Error('Screenshot padhne ki Gemini key set nahi hai (admin: Render me GEMINI_API_KEY).');
+    const models = [...new Set([env.VCS_VOICE_MODEL, 'gemini-3.8-flash', 'gemini-flash-latest'].filter(Boolean))];
+    let err = '';
+    for (const m of models) {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent', {
+        method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: String(mime || 'image/jpeg').split(';')[0], data: buf.toString('base64') } }, { text: SHOT_PROMPT }] }] }) });
+      const j = await r.json().catch(() => null);
+      if (r.ok) {
+        const t = ((((j && j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.thought ? '' : x.text || '').join(' '), jm = /\{[\s\S]*\}/.exec(t);
+        let o = {}; try { o = JSON.parse(jm ? jm[0] : '{}'); } catch (e) {}
+        const ref = String(o.ref || '').replace(/\D/g, ''), amount = Number(o.amount) || 0;
+        return { ref: /^\d{9,14}$/.test(ref) ? ref : '', amount, status: String(o.status || '').toLowerCase() };
+      }
+      err = (j && j.error && j.error.message) || ('HTTP ' + r.status);
+      if (r.status !== 404) break;
+    }
+    throw new Error(err);
+  }
+  /* a user whose joining payment is still pending sends the payment screenshot in the bot chat -> reference number -> matched with the bank mail */
+  async function payShotWa(s, jid, num, wm) {
+    if (!o.payShot) return false;
+    const cfg = await botGet(), bd = bindOf(s, cfg, num), acc = bd && bd.acc; if (!acc) return false;
+    const pend = await withWb(() => !!(globalThis.payGatePending_ && globalThis.payGatePending_(acc))); if (!pend) return false;
+    const say = t => s.sock.sendMessage(jid, { text: t });
+    let buf; try { buf = await L().downloadMediaMessage(wm, 'buffer', {}, { logger: quietLog(), reuploadRequest: s.sock.updateMediaMessage }); } catch (e) { await say('❌ Screenshot download nahi hua, dobara bhejo.'); return true; }
+    await say('🔎 Screenshot check ho raha hai…');
+    try {
+      const r = await o.payShot(acc, buf, (unwrap(wm.message).imageMessage || {}).mimetype || 'image/jpeg');
+      if (r.paid) return true;                                       // the "Payment mil gaya" message is sent by the server itself
+      await say(r.pending ? '⏳ Reference number *' + r.ref + '* mil gaya. Bank ka payment mail aate hi account apne aap chalu ho jayega (1-2 minute) aur yahin message aayega.' : '❌ ' + r.msg);
+    } catch (e) { await say('❌ ' + botErr(e)); }
+    return true;
   }
   const VOX_MENU = [['edt', /\bedit\b/], ['att', /\b(attendance|haziri|hazri|hajri)\b/], ['bill', /\b(bill|balance|statement)\b/], ['exp', /\b(expense|expence|kharcha|kharch|income)\b/], ['rack', /\brack\b/], ['trn', /\b(train|pnr|rail|railway)\b/], ['wrk', /\b(work|kaam)\b/], ['dl', /\byou ?tube\b/], ['ig', /\b(insta|instagram|reel)\b/], ['req', /\b(pending|request|requests)\b/], ['wst', /\b(whatsapp|wa) status\b|\bstatus (download|save|saver)\b|\bstatus saver\b/], ['tst', /\bstatus\b/], ['apk', /\bapk\b/], ['ai', /\b(ai|claude)\b/]];
   const voxNorm = t => String(t || '').toLowerCase().replace(/(\d),(?=\d)/g, '$1').replace(/[^\p{L}\p{N}.]+/gu, ' ').replace(/\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim();
@@ -2018,7 +2055,7 @@ module.exports = function makeWhatsApp(o) {
         const k = kindText(wm.message), text = k && k.kind === 'text' ? (k.text || '') : '', voice = !!(k && k.kind === 'voice');
         if (botDup(wm, text || (k && k.kind !== 'text' ? '#' + String(wm.key.id || '') : ''))) return;                                   // the same message again -> no second answer
         const prev = botQ.get(jid) || Promise.resolve();                // one message at a time per chat
-        botQ.set(jid, prev.then(() => voice ? voxStep(s, jid, num, wm) : botStep(s, jid, text, num, wm)).catch(e => warn('WhatsApp bot', e && e.message)));
+        botQ.set(jid, prev.then(async () => { if (k && k.kind === 'photo' && !self && await payShotWa(s, jid, num, wm).catch(e => { warn('WhatsApp pay screenshot', e && e.message); return false; })) return; return voice ? voxStep(s, jid, num, wm) : botStep(s, jid, text, num, wm); }).catch(e => warn('WhatsApp bot', e && e.message)));
       }).catch(e => warn('WhatsApp bot', e && e.message));
     } catch (e) { warn('WhatsApp bot', e && e.message); }
   }
@@ -2469,5 +2506,5 @@ module.exports = function makeWhatsApp(o) {
     const ids = [...users.keys()].filter(u => hasSaved(u));
     Promise.race([Promise.all(ids.map(u => backup(u))), new Promise(r => setTimeout(r, 9000))]).catch(() => {}).then(() => process.exit(0));
   });
-  return { actions: ACTIONS, route, upload, media, max: MAX, sendText, notifyUser, isOpen, licCfg, dl: () => DL };
+  return { actions: ACTIONS, route, upload, media, max: MAX, sendText, notifyUser, isOpen, licCfg, readShot, dl: () => DL };
 };
