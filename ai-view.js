@@ -13,6 +13,7 @@
     puter:     { n:'Claude — Sign in (no API key)', model:'claude-sonnet-4-5', hint:'', login:true },
     anthropic: { n:'Claude (Anthropic)', model:'claude-sonnet-5-5', hint:'Key starts with sk-ant-… (console.anthropic.com)' },
     openai:    { n:'ChatGPT (OpenAI)',   model:'gpt-4o-mini',       hint:'Key starts with sk-… (platform.openai.com)' },
+    freemodel: { n:'FreeModel (freemodel.in)', model:'claude-haiku-5.5', hint:'Key starts with fm_… (freemodel.in dashboard). Everything else is automatic.' },
     custom:    { n:'Custom / other (own URL)', model:'claude-sonnet-5-5', hint:'Any key (e.g. fm_…) — also enter the Base URL given by that service', custom:true },
     gemini:    { n:'Gemini (Google)',    model:'gemini-3.8-flash',  hint:'Key starts with AIza… (aistudio.google.com)' }
   };
@@ -22,6 +23,7 @@
   try { var s0 = JSON.parse(localStorage.getItem(KEY) || '{}'); if (s0 && typeof s0 === 'object') for (var k in C) if (typeof s0[k] === 'string') C[k] = s0[k]; } catch(e){}
   try { M = JSON.parse(localStorage.getItem(HIST) || '[]') || []; } catch(e){ M = []; }
   if (!PROV[C.provider]) C.provider = 'puter';
+  if (/^fm_/.test(String(C.key || '').trim()) && C.provider !== 'freemodel'){ C.provider = 'freemodel'; if (/^claude-sonnet-5-5$/.test(C.model)) C.model = ''; saveCfg(); }
   st.edit = !C.key;
 
   function saveCfg(){ try { localStorage.setItem(KEY, JSON.stringify(C)); } catch(e){} }
@@ -78,7 +80,7 @@
     if (!m || (OLD[C.provider] && OLD[C.provider].indexOf(m) > -1)) return PROV[C.provider].model;
     return m;
   }
-  function guess(k){ k = String(k || '').trim(); if (!k) return ''; return /^sk-ant-/.test(k) ? 'anthropic' : /^AIza/.test(k) ? 'gemini' : /^sk-/.test(k) ? 'openai' : /^fm_/.test(k) ? 'custom' : ''; }
+  function guess(k){ k = String(k || '').trim(); if (!k) return ''; return /^sk-ant-/.test(k) ? 'anthropic' : /^AIza/.test(k) ? 'gemini' : /^sk-/.test(k) ? 'openai' : /^fm_/.test(k) ? 'freemodel' : ''; }
 
   var css = document.createElement('style');
   css.textContent = [
@@ -142,8 +144,8 @@
         if (sys) cm.unshift({ role:'system', content:sys });
         body = { model:mdl, messages:cm };
       }
-    } else if (p === 'openai'){
-      url = 'https://api.openai.com/v1/chat/completions';
+    } else if (p === 'openai' || p === 'freemodel'){
+      url = p === 'freemodel' ? 'https://freemodel.in/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions';
       opt.headers = { 'content-type':'application/json', 'authorization':'Bearer ' + key };
       var msgs = hist.map(function(m){ return { role:m.role, content:m.text }; });
       if (sys) msgs.unshift({ role:'system', content:sys });
@@ -163,12 +165,14 @@
         if (!r.ok){
           var msg = j && (j.error && (j.error.message || j.error) || j.message) || t.slice(0, 200) || ('HTTP ' + r.status);
           if (typeof msg !== 'string') msg = JSON.stringify(msg);
+          if (r.status === 402) msg = 'FreeModel tokens finished (402). Wait for the monthly reset or buy a plan on freemodel.in. — ' + msg;
+          if (r.status === 429) msg = 'Too many requests, wait a minute and retry. — ' + msg;
           if (r.status === 401 || r.status === 403) msg = 'API key rejected (' + r.status + '). Check the key. — ' + msg;
           throw new Error(msg);
         }
         var out = '';
         if (p === 'anthropic' || (p === 'custom' && C.fmt === 'anthropic')) out = (j.content || []).map(function(b){ return b && b.type === 'text' ? b.text : ''; }).join('');
-        else if (p === 'openai' || p === 'custom') out = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '';
+        else if (p === 'openai' || p === 'custom' || p === 'freemodel') out = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '';
         else out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map(function(x){ return x.text || ''; }).join('');
         if (!out) throw new Error('The AI sent an empty reply.');
         return out;
@@ -195,6 +199,7 @@
     if (!key || st.mBusy) return;
     if (p === 'anthropic'){ url = 'https://api.anthropic.com/v1/models?limit=100'; h = { 'x-api-key':key, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' }; }
     else if (p === 'custom'){ if (!baseUrl()){ st.err = 'Enter the Base URL first (⚙️ Key / model).'; return draw(); } url = customUrl('models'); h = customHeaders(); delete h['content-type']; }
+    else if (p === 'freemodel'){ url = 'https://freemodel.in/v1/models'; h = { 'authorization':'Bearer ' + key }; }
     else if (p === 'openai'){ url = 'https://api.openai.com/v1/models'; h = { 'authorization':'Bearer ' + key }; }
     else { url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200'; h = { 'x-goog-api-key':key }; }
     st.mBusy = true; st.err = ''; st.models = []; draw();
