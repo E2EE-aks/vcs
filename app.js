@@ -150,10 +150,10 @@ function expRender(info){
   if (!plans.length && !info.qr && !info.upi){ box.innerHTML = '<div class="muted" style="text-align:center">Ask your admin for the plans and how to pay.</div>'; return; }
   let h = '';
   if (pending){
-    h = `<div class="card" style="margin:0 0 8px;text-align:center">⏳ Your payment request is waiting for the admin's approval.<br><b>${esc(last.planName)} · ${inr(last.price)}</b><br><span class="muted">UTR: ${esc(last.utr)}</span></div>
+    h = `<div class="card" style="margin:0 0 8px;text-align:center">⏳ Your payment request is waiting for the admin's approval.<br><b>${esc(last.planName)} · ${inr(last.price)}</b></div>
       <div style="text-align:center"><button class="btn soft sm" id="expChk">🔄 Check status</button></div>`;
   } else {
-    if (last && last.status === 'rejected') h += `<div style="color:#b91c1c;font-weight:700;margin-bottom:8px;text-align:center">❌ Your last payment could not be verified. Please check the UTR number and send it again.</div>`;
+    if (last && last.status === 'rejected') h += `<div style="color:#b91c1c;font-weight:700;margin-bottom:8px;text-align:center">❌ Your last payment could not be verified. Please tap Pay with UPI app and pay again.</div>`;
     if (plans.length) h += `<div style="font-weight:800;margin-bottom:4px">1. Choose a plan</div>` + plans.map((p, i) =>
       `<label style="display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:9px 11px;margin-bottom:6px;cursor:pointer"><input type="radio" name="expPlan" value="${esc(p.id)}" ${i === 0 ? 'checked' : ''}><span><b>${esc(p.name)}</b> — <b>${inr(p.price)}</b> <span class="muted">· ${p.days ? p.days + ' days' : 'Lifetime'}</span></span></label>`).join('');
     if (info.qr || info.upi) h += `<div style="font-weight:800;margin:10px 0 4px">2. Pay</div><div style="text-align:center">`

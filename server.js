@@ -422,6 +422,7 @@ function makeApp(store, env) {
   // Optional env: BANK_UID (whose Gmail / ledger, default ADMIN), BANK_TO (WhatsApp number, default = the VCS alert number), BANK_CAT (category, default "Bank Payment"),
   // BANK_CREDIT_LEDGER=1 (also write Kotak credits as income), BANK_WATCH=0 (switch off).
   const bankP = require('./bank-parse');
+  const bankWarned = {};
   const BANK = { uid: env.BANK_UID || 'ADMIN', to: env.BANK_TO || '', cat: env.BANK_CAT || 'Bank Payment', cr: env.BANK_CREDIT_LEDGER === '1', on: env.BANK_WATCH !== '0' };
   let bankBusy = false;
   const bankIst = ms => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
@@ -434,41 +435,57 @@ function makeApp(store, env) {
     if (!a || a.active === false) throw new Error('account nahi mila ya band hai');
     if (uid !== 'ADMIN' && (a.perms || {}).exp !== 'edit') throw new Error('is account ko expense edit ki permission nahi');
     globalThis.buildCtx_(a.id);
-    const isIn = p.type === 'credit', cat = isIn ? (BANK.cat + ' Income') : BANK.cat, low = x => String(x).toLowerCase();
+    const isIn = p.type === 'credit', low = x => String(x).toLowerCase();
+    const mine = globalThis.readCategories_().filter(c => (c.type === 'Income') === isIn).map(c => c.name);
+    const cat = bankP.guess(p.party, p.vpa, mine) || (isIn ? BANK.cat + ' Income' : BANK.cat);             // food / fuel ... from the payee name, else the default category
     if (!globalThis.readCategories_().some(c => low(c.name) === low(cat))) globalThis.addCategory_({ name: cat, type: isIn ? 'Income' : 'Expense' });
     const real = (globalThis.readCategories_().find(c => low(c.name) === low(cat)) || {}).name || cat;
     const acc = globalThis.readLgAccounts_().find(x => /kotak/i.test(x.name));
     const note = ('Kotak ' + (isIn ? 'from ' : 'to ') + (p.party || 'UPI') + (p.ref ? ' · ref ' + p.ref : '') + ' (auto)').slice(0, 300);
     if (acc) globalThis.addLgEntry_({ date: when.date, from: isIn ? 'C:' + real : acc.id, to: isIn ? acc.id : 'C:' + real, amount: p.amount, note });
     else globalThis.addExpense_({ date: when.date, category: real, amount: p.amount, note });
+    p.catUsed = real;
     return acc ? acc.name : 'My Account';
   }
   async function bankWatch() {
     if (!BANK.on || bankBusy) return;
     bankBusy = true;
     try {
-      if (!mailRefreshOf(BANK.uid)) return;                                           // Gmail not linked yet (Mail tab > Connect Gmail)
-      const list = await gmail(BANK.uid, 'messages?maxResults=25&q=' + encodeURIComponent('(from:kotak OR from:sliceit OR from:slice) newer_than:2d'));
+      let buid = BANK.uid;                                                            // whose Gmail: BANK_UID, else ADMIN, else the first user who linked Gmail
+      if (!mailRefreshOf(buid)) {
+        const pr = globalThis.PropertiesService.getScriptProperties().getProperties(), k = Object.keys(pr).find(x => x.indexOf('MAIL_TOK_') === 0 && pr[x]);
+        if (!k) { if (!bankWarned.nogmail) { bankWarned.nogmail = 1; warn('Bank mails: Gmail is not linked (Mail tab > Connect Gmail)'); } return; }
+        buid = k.slice(9);
+      }
+      const list = await gmail(buid, 'messages?maxResults=25&q=' + encodeURIComponent('(from:kotak OR from:sliceit OR from:slice) newer_than:2d'));
       const ids = (list.messages || []).map(m => m.id).reverse();                     // oldest first
       let seen = null; try { seen = JSON.parse(await withWb(() => globalThis.PropertiesService.getScriptProperties().getProperty('BANK_SEEN') || 'null')); } catch (e) {}
-      if (!seen || !seen.m) { seen = { m: {}, k: [] }; ids.forEach(id => { seen.m[id] = { r: 1, a: 1 }; }); await bankSave(seen); return; }   // first run: only remember old mails, no alerts for them
+      if (!seen || !seen.m) seen = { m: {}, k: [] };                                   // first run: mails older than 3 hours are skipped silently below, newer ones are handled
       seen.k = seen.k || [];
       for (const id of ids) {
         const st = seen.m[id] || (seen.m[id] = { r: 0, a: 0 }); if (st.r && st.a) continue;
-        let p = null, at = 0;
+        let p = null, at = 0, subj = '', btxt = '';
         try {
-          const m = await gmail(BANK.uid, 'messages/' + id + '?format=full'), out = { html: '', text: '', files: [] }; mailBody(m.payload, out);
+          const m = await gmail(buid, 'messages/' + id + '?format=full'), out = { html: '', text: '', files: [] }; mailBody(m.payload, out);
           at = Number(m.internalDate) || Date.now();
-          p = bankP.parse(mailHdr(m, 'From'), mailHdr(m, 'Subject'), out.html ? bankP.toText(out.html) : out.text);
+          subj = mailHdr(m, 'Subject'); btxt = out.html ? bankP.toText(out.html) : out.text; p = bankP.parse(mailHdr(m, 'From'), subj, btxt);
         } catch (e) { continue; }                                                    // Gmail hiccup: try this mail again next minute
-        if (!p) { seen.m[id] = { r: 1, a: 1 }; continue; }                          // not a debit / credit (OTP, offer ...)
+        if (!seen.m[id].o && at < Date.now() - 3 * 3600000) { seen.m[id] = { r: 1, a: 1, o: 1 }; continue; }   // old mail from before the watcher started
+        if (!p) { seen.m[id] = { r: 1, a: 1, o: 1 }; warn('Bank mail ignored (not a debit/credit I understand): ' + String(subj).slice(0, 80)); continue; }                          // not a debit / credit (OTP, offer ...)
         const key = p.bank + ':' + p.ref;
         if (p.ref && !st.r && seen.k.includes(key)) { seen.m[id] = { r: 1, a: 1 }; continue; }   // same transaction already handled (bank sent two mails)
         const when = bankIst(at); let led = '';
         if (!st.r) {
+          if (p.type === 'credit') {                                                  // a customer's payment: the UPI note carries "Order VCS..." -> verify it, open the account, log the user in
+            try {
+              const oid = await withWb(async () => { const hay = (subj + '\n' + btxt).toUpperCase(), o = ordersGet().find(x => x.status !== 'paid' && hay.includes(x.id));
+                if (!o) return ''; const r = await orderPaid({ orderId: o.id, amount: p.amount, txn: p.ref }); return r && r.paid ? o.id : ''; });
+              if (oid) led = '🧾 Order *' + oid + '* verify ho gaya — user ka account activate ✅';
+            } catch (e) { warn('Bank order verify', e && e.message); }
+          }
           if (p.bank === 'Kotak' && (p.type === 'debit' || BANK.cr)) {
-            try { const nm = await withWb(() => bankLedger(BANK.uid, p, when)); led = '✅ Ledger me save: *' + nm + '*'; }
-            catch (e) { warn('Bank ledger', e && e.message); led = '⚠️ Ledger me save nahi hua: ' + String((e && e.message) || e).slice(0, 80); }
+            try { const nm = await withWb(() => bankLedger(buid, p, when)); led += (led ? '\n' : '') + '✅ Ledger me save: *' + nm + '* · 🏷️ ' + p.catUsed; }
+            catch (e) { warn('Bank ledger', e && e.message); led += (led ? '\n' : '') + '⚠️ Ledger me save nahi hua: ' + String((e && e.message) || e).slice(0, 80); }
           }
           st.r = 1; if (p.ref) seen.k.push(key); st.l = led;                         // saved once - never written twice, even if the WhatsApp part has to be retried
         }

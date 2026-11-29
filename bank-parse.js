@@ -42,10 +42,35 @@ function parse(from, subject, text) {
   }
   const rm = /(?:UPI|Ref(?:erence)?|RRN|Txn|Transaction)[^0-9]{0,20}(\d{9,14})/i.exec(all) || /\b(\d{12})\b/.exec(all);
   const ac = /(?:a\/c|account|acct)[^0-9]{0,12}[X*x]*(\d{3,4})\b/i.exec(all);
-  return { bank, type, amount, party, ref: rm ? rm[1] : '', acct: ac ? ac[1] : '' };
+  const vp = /([a-z0-9._-]{3,}@[a-z]{2,})/i.exec(all);
+  return { bank, type, amount, party, vpa: vp ? vp[1] : '', ref: rm ? rm[1] : '', acct: ac ? ac[1] : '' };
 }
 
-module.exports = { parse, toText, bankOf };
+/* What was the money spent on? Looks at the payee name / UPI id for well-known words and picks the user's OWN category of that kind
+   (a category whose name contains one of the group's words, e.g. "Food", "Khana", "Fuel"). '' = no idea -> caller uses the default category. */
+const GROUPS = [
+  { name: 'food', cat: /food|khana|khane|dining|restaurant|eating|nashta|meal/i,
+    hit: /swiggy|zomato|restaurant|resto|cafe|caf[eé]|hotel|dhaba|sweets?|mithai|bakery|pizza|burger|biryani|kitchen|foods?|tiffin|canteen|juice|chai|tea ?(?:stall|house)|coffee|dominos|domino|mcdonald|kfc|subway|haldiram|bikaner|barbeque|bbq|thali|rasoi|bhojnalay|eatery|ice ?cream|kulfi|momos?|chaat|paratha|lassi|starbucks|burgerking|faasos|behrouz|eatsure/i },
+  { name: 'fuel', cat: /fuel|petrol|diesel|gas\b/i, hit: /petrol|fuel|diesel|\bhpcl|\bbpcl|indian ?oil|iocl|bharat ?petroleum|hindustan ?petroleum|shell|reliance ?bp|nayara|filling/i },
+  { name: 'travel', cat: /travel|transport|commute|yatra|metro|cab/i, hit: /uber|\bola\b|ola ?cabs|rapido|irctc|redbus|metro|dmrc|railway|makemytrip|goibibo|indigo|air ?india|fastag|nhai|parking|toll|cab/i },
+  { name: 'grocery', cat: /grocer|kirana|ration|vegetable|sabzi|fruit/i, hit: /bigbasket|blinkit|zepto|instamart|dmart|d-mart|grocer|kirana|supermarket|super ?mart|\bmart\b|vegetable|sabzi|fruits?|dairy|milk|amul|mother ?dairy|ration|provision|general ?store/i },
+  { name: 'recharge', cat: /recharge|mobile|phone|bill|utility|electric|wifi|internet|dth/i, hit: /jio|airtel|\bvi\b|vodafone|bsnl|recharge|dth|tata ?play|electricity|bijli|bses|power|broadband|wifi|gas ?agency|water ?bill/i },
+  { name: 'medical', cat: /medic|health|doctor|pharmacy|dawai|hospital/i, hit: /pharma|pharmacy|medical|medicine|apollo|1mg|netmeds|hospital|clinic|doctor|dr\.|diagnostic|lab|dental|chemist/i },
+  { name: 'shopping', cat: /shop|cloth|fashion|kapde|online/i, hit: /amazon|flipkart|myntra|ajio|meesho|nykaa|shopping|store|fashion|garments?|clothes|cloth|textile|boutique|mall|retail|trends|lifestyle|zudio/i },
+  { name: 'entertainment', cat: /entertain|movie|fun|ott|subscription/i, hit: /netflix|hotstar|prime ?video|spotify|bookmyshow|pvr|inox|cinema|movie|gaming|google ?play|youtube|jiosaavn/i }
+];
+function guess(party, vpa, catNames) {
+  const hay = String(party || '') + ' ' + String(vpa || '').replace(/@.*$/, '').replace(/[._-]+/g, ' ');
+  if (!hay.trim()) return '';
+  for (const g of GROUPS) {
+    if (!g.hit.test(hay)) continue;
+    const own = (catNames || []).find(n => g.cat.test(n));
+    if (own) return own;
+  }
+  return '';
+}
+
+module.exports = { parse, toText, bankOf, guess };
 
 /* self-test: node bank-parse.js  (the sample mails below are invented - real mails are only known once they arrive) */
 if (require.main === module) {
@@ -63,5 +88,11 @@ if (require.main === module) {
   assert.strictEqual(t('Kotak <a@kotak.com>', 'Reminder', 'Rs.2,000 will be debited from your account on 01-Dec'), null);
   assert.strictEqual(t('HDFC <a@hdfcbank.net>', 'x', 'Rs.100 debited'), null);
   assert.strictEqual(t('Kotak <a@kotak.com>', 'Welcome', 'Thanks for banking with us'), null);
+  const C = ['Salary', 'Food', 'Petrol', 'Travel', 'Bank Payment'];
+  assert.strictEqual(guess('Hotel Shree Krishna', '', C), 'Food');
+  assert.strictEqual(guess('', 'swiggy@icici', C), 'Food');
+  assert.strictEqual(guess('INDIAN OIL FILLING', '', C), 'Petrol');
+  assert.strictEqual(guess('RAMESH KUMAR', '', C), '');
+  assert.strictEqual(guess('Zomato', '', ['Salary']), '');
   console.log('bank-parse: all tests passed');
 }
