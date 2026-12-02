@@ -1,4 +1,5 @@
-/* KS · Records tab  (Attendance ke bagal me)
+/* KS · Records tab  (Attendance ke bagal me) — ek universal entry: category chuno (LIC / Work / Expenses / Petrol / Recharge …) aur wahi ki entry record ho.
+   LIC, Work, Expenses ki entry unke apne tab me save hoti hai (wahan bhi dikhti hai); Petrol / Recharge / Insurance / Subscription / Other yahin save hote hain.
    + dabao -> category chuno:
      📱 Recharge / 🛡️ Insurance / 🔁 Subscription / 📌 Other : naam, date, validity (din) ya expiry date  ->  "kitne din me expire hoga" turant dikhta hai.
      ⛽ Petrol : date, kitne ₹ ka dalwaya, rate/L  ->  mileage (km/L) aur roz ke km ke hisab se batata hai kitne din chalega.
@@ -12,7 +13,7 @@
   var $ = function(s, r){ return (r || document).querySelector(s); };
   var esc = function(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); };
   var say = function(m, bad){ try { toast(m, bad); } catch(e){} };
-  var D = { items:[], fuel:{ mileage:45, rate:0, daily:30 }, wa:'', alerts:true, alertAt:'09:00', loaded:false, loading:false, err:'', user:'', msg:'' };
+  var D = { items:[], fuel:{ mileage:45, rate:0, daily:30 }, wa:'', alerts:true, alertAt:'09:00', loaded:false, loading:false, err:'', user:'', msg:'', f:'all' };
   var lastDay = '';
 
   try { TITLES.records = ['Records', 'Recharge, petrol aur expiry ka record']; } catch(e){}
@@ -48,7 +49,7 @@
   function ready(){ try { return typeof S !== 'undefined' && !!S.token && !!S.d; } catch(e){ return false; } }
   function userKey(){ try { return String((S.me && (S.me.username || S.me.id || S.me.name)) || '') + '|' + String(S.as || ''); } catch(e){ return ''; } }
   function onView(){ try { return S.view === 'records'; } catch(e){ return false; } }
-  function reset(){ D.items = []; D.fuel = { mileage:45, rate:0, daily:30 }; D.wa = ''; D.alerts = true; D.alertAt = '09:00'; D.loaded = false; D.msg = ''; }
+  function reset(){ D.items = []; D.fuel = { mileage:45, rate:0, daily:30 }; D.wa = ''; D.alerts = true; D.alertAt = '09:00'; D.loaded = false; D.msg = ''; D.f = 'all'; }
   function load(){
     if (D.loading || !ready()) return Promise.resolve();
     D.loading = true; D.err = ''; var uk = userKey();
@@ -84,6 +85,9 @@
     '.rc-m small{color:var(--muted)}',
     '.rc-t{display:flex;gap:6px;flex:none}',
     '.rc-ib{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;width:34px;height:34px;cursor:pointer;font-size:15px}',
+    '.rc-chipbar{display:flex;gap:6px;overflow-x:auto;margin-top:12px;padding-bottom:2px;-webkit-overflow-scrolling:touch}',
+    '.rc-chip{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 12px;font-weight:700;cursor:pointer;font-size:calc(13px*var(--fs));white-space:nowrap}',
+    '.rc-chip.on{background:var(--brand);color:var(--on-brand);border-color:var(--brand)}',
     '.rc-prev{margin:2px 0 10px;padding:9px 11px;border-radius:10px;background:var(--soft2);font-weight:600;line-height:1.45}'
   ].join('\n');
   document.head.appendChild(css);
@@ -93,12 +97,42 @@
     var c = n < 0 ? 'r' : n <= 2 ? 'r' : n <= 7 ? 'w' : 'g';
     return n < 0 ? '<div class="rc-badge r">Expired<b>' + (-n) + 'd</b></div>' : '<div class="rc-badge ' + c + '">' + (n === 0 ? 'Aaj' : 'Baaki') + '<b>' + (n === 0 ? '!' : n) + '</b>' + (n === 0 ? 'expire' : 'din') + '</div>';
   }
+  var CHIPS = [['all', 'Sab'], ['lic', '🛡️ LIC'], ['work', '🛠️ Work'], ['expense', '💸 Expenses'], ['petrol', '⛽ Petrol'], ['recharge', '📱 Recharge'], ['insurance', 'Insurance'], ['subs', 'Subscription'], ['other', 'Other']];
+  var OPEN = { lic:'lic', work:'work', expense:'expenses' };
+  function secCard(k){
+    var d = {}; try { d = S.d || {}; } catch(e){}
+    var title, rows = [], total = 0;
+    if (k === 'expense'){
+      title = '💸 Expenses'; var a = (d.expenses || []).slice().sort(function(x, y){ return x.date < y.date ? 1 : x.date > y.date ? -1 : 0; }); total = a.length;
+      rows = a.slice(0, 25).map(function(x){
+        var inc = false; try { inc = catType(x.category) === 'Income'; } catch(e){}
+        return '<div class="rc-row"><div class="rc-m"><b>' + esc(x.category) + '</b><small>' + esc(pretty(x.date)) + (x.note ? ' · ' + esc(x.note) : '') + '</small></div><b style="color:var(--' + (inc ? 'good' : 'bad') + ')">' + (inc ? '+' : '−') + inr(x.amount) + '</b></div>';
+      });
+    } else if (k === 'work'){
+      title = '🛠️ Work'; var w = (d.work || []).slice().sort(function(x, y){ return x.date < y.date ? 1 : x.date > y.date ? -1 : 0; }); total = w.length;
+      rows = w.slice(0, 25).map(function(x){
+        var bits = [x.product, x.number, x.sticker].filter(Boolean).map(esc).join(' · ');
+        return '<div class="rc-row"><div class="rc-m"><b>' + esc(x.name || x.product || 'Work') + '</b><small>' + esc(pretty(x.date)) + (bits ? ' · ' + bits : '') + '</small>' + (x.desc ? '<small>' + esc(x.desc) + '</small>' : '') + '</div></div>';
+      });
+    } else {
+      title = '🛡️ LIC policies'; var l = (d.lic || []).slice().reverse(); total = l.length;
+      rows = l.slice(0, 25).map(function(x){
+        var fq = ''; try { fq = LIC_FREQ[x.freq || ''] || ''; } catch(e){}
+        return '<div class="rc-row"><div class="rc-m"><b>' + esc(x.name || x.policyNo) + '</b><small>' + esc([x.policyNo, x.policyName].filter(Boolean).join(' · ')) + '</small>' + (x.dueDate ? '<small>Due: ' + esc(pretty(x.dueDate)) + '</small>' : '') + '</div>' + (+x.amount ? '<b>' + inr(x.amount) + (fq ? '<small class="muted" style="display:block;font-weight:600">' + esc(fq) + '</small>' : '') + '</b>' : '') + '</div>';
+      });
+    }
+    return '<div class="card" style="margin-bottom:16px"><div class="rc-head"><h3 style="margin:0">' + title + ' (' + total + ')</h3><button type="button" class="btn sm soft" data-go="' + OPEN[k] + '">Poora tab</button></div>' +
+      (rows.length ? rows.join('') + (total > 25 ? '<div class="muted" style="padding-top:8px">Latest 25 dikh rahe hain.</div>' : '') : '<div class="muted" style="padding:10px 0">Abhi koi entry nahi. + dabake pehli entry karo.</div>') + '</div>';
+  }
   function draw(){
     var root = $('#recRoot'); if (!root) return;
-    var head = '<div class="card" style="margin-bottom:16px"><div class="rc-head"><div><h3>🧾 Records</h3><div class="muted" style="font-size:calc(13px*var(--fs))">Recharge, petrol, insurance… + dabake record karo</div></div>' +
+    var head = '<div class="card" style="margin-bottom:16px"><div class="rc-head"><div><h3>🧾 Records</h3><div class="muted" style="font-size:calc(13px*var(--fs))">LIC, Work, Expenses, Petrol, Recharge — sab yahin se record karo</div></div>' +
       '<div class="rc-btns"><button type="button" class="rc-gear" id="recSet" aria-label="Settings" title="Mileage, roz ke km, WhatsApp alert">⚙️</button><button type="button" class="rc-plus" id="recAdd" aria-label="Add record">+</button></div></div>' +
-      (D.msg ? '<div class="rc-msg">' + esc(D.msg) + '</div>' : '') + '</div>';
+      (D.msg ? '<div class="rc-msg">' + esc(D.msg) + '</div>' : '') +
+      '<div class="rc-chipbar">' + CHIPS.map(function(c){ return '<button type="button" class="rc-chip' + (D.f === c[0] ? ' on' : '') + '" data-f="' + c[0] + '">' + c[1] + '</button>'; }).join('') + '</div></div>';
     if (!D.loaded){ root.innerHTML = head + '<div class="card muted" style="text-align:center">' + (D.err ? '⚠️ ' + esc(D.err) + ' <button class="btn sm soft" id="recRetry">Retry</button>' : 'Loading…') + '</div>'; return; }
+    var f = D.f;
+    if (f === 'lic' || f === 'work' || f === 'expense'){ root.innerHTML = head + secCard(f); return; }
 
     /* petrol */
     var P = petrol(D.items), fills = D.items.filter(function(x){ return x.cat === 'petrol'; }).sort(function(a, b){ return a.date < b.date ? 1 : a.date > b.date ? -1 : (b.c || 0) - (a.c || 0); });
@@ -115,7 +149,7 @@
     }
 
     /* expiry items */
-    var ex = D.items.filter(function(x){ return x.cat !== 'petrol'; });
+    var ex = D.items.filter(function(x){ return x.cat !== 'petrol' && (f === 'all' || x.cat === f); });
     var act = ex.filter(function(x){ return dleft(x.exp) >= 0; }).sort(function(a, b){ return a.exp < b.exp ? -1 : 1; });
     var old = ex.filter(function(x){ return dleft(x.exp) < 0; }).sort(function(a, b){ return a.exp < b.exp ? 1 : -1; });
     function row(x){
@@ -134,7 +168,7 @@
     }).join('') + (fills.length > 12 ? '<div class="muted" style="padding-top:8px">Pichhle 12 dikh rahe hain.</div>' : '') + '</div>' : '';
 
     var wa = '<div class="muted" style="font-size:12.5px;margin:12px 4px">' + (D.alerts ? (D.wa ? '💬 WhatsApp alert ' + esc(D.alertAt) + ' baje, number: ' + esc(D.wa) : '💬 WhatsApp alert: number set nahi — ⚙️ me apna WhatsApp number daalo.') : '💬 WhatsApp alert band hai (⚙️ me chalu karo).') + '</div>';
-    root.innerHTML = head + pc + ec + hc + wa;
+    root.innerHTML = head + (f === 'all' || f === 'petrol' ? pc : '') + (f === 'petrol' ? '' : ec) + (f === 'all' || f === 'petrol' ? hc : '') + wa;
   }
   function bind(){
     var root = $('#recRoot'); if (!root || root.__b) return; root.__b = 1;
@@ -143,20 +177,31 @@
       if (t.closest('#recAdd')) return form('');
       if (t.closest('#recSet')) return settings();
       if (t.closest('#recRetry')){ D.err = ''; return load(); }
+      if ((b = t.closest('[data-f]'))){ D.f = b.dataset.f; return draw(); }
+      if ((b = t.closest('[data-go]'))){ try { go(b.dataset.go); } catch(x){} return; }
       if ((b = t.closest('[data-e]'))) return form(b.dataset.e);
       if ((b = t.closest('[data-x]'))) return del(b.dataset.x);
     });
   }
 
   /* ---------- add / edit ---------- */
+  function sections(){ var d = {}; try { d = S.d || {}; } catch(e){} return d; }
   function form(id){
     var x = id ? find(id) : null; if (id && !x) return;
     if (!x && D.items.length >= 300) return say('Bahut zyada records ho gaye (max 300).', true);
     D.msg = '';
-    var cat = x ? x.cat : 'recharge', today = todayS();
+    var SD = sections(), today = todayS();
+    var cat = x ? x.cat : (D.f !== 'all' ? D.f : 'recharge');
+    var catOpts = '<optgroup label="Records (yahin save hote hain)">' + CATS.map(function(c){ return '<option value="' + c[0] + '"' + (c[0] === cat ? ' selected' : '') + '>' + c[1] + '</option>'; }).join('') + '</optgroup>' +
+      '<optgroup label="Apne tab me save honge">' + [['lic', '🛡️ LIC'], ['work', '🛠️ Work'], ['expense', '💸 Expenses']].map(function(c){ return '<option value="' + c[0] + '"' + (c[0] === cat ? ' selected' : '') + '>' + c[1] + '</option>'; }).join('') + '</optgroup>';
+    var cats = (SD.categories || []).map(function(c){ return '<option value="' + esc(c.name) + '">' + esc(c.name) + ' (' + esc(c.type || 'Expense') + ')</option>'; }).join('');
+    var freqs = ''; try { freqs = Object.keys(LIC_FREQ).map(function(k){ return '<option value="' + k + '">' + LIC_FREQ[k] + '</option>'; }).join(''); } catch(e){ freqs = '<option value="">One-time</option><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="halfyearly">Half-Yearly</option><option value="yearly">Yearly</option>'; }
+    var grp = (SD.licGroups || []).length ? '<div class="field"><label>👪 Group</label><select class="select" name="l_group"><option value="">No group</option>' + SD.licGroups.map(function(g){ return '<option value="' + esc(g.id) + '">' + esc(g.name || g.id) + '</option>'; }).join('') + '</select></div>' : '';
+    var extra = (SD.licFields || []).length ? '<div class="row2">' + SD.licFields.map(function(n){ return '<div class="field"><label>' + esc(n) + '</label><input class="input" data-ex="' + esc(n) + '" maxlength="200"></div>'; }).join('') + '</div>' : '';
+    var IN = function(n, l, o){ o = o || {}; return '<div class="field"><label>' + l + '</label><input class="input" name="' + n + '"' + (o.t ? ' type="' + o.t + '"' : '') + (o.m ? ' inputmode="' + o.m + '"' : '') + (o.ph ? ' placeholder="' + o.ph + '"' : '') + (o.v != null ? ' value="' + esc(o.v) + '"' : '') + ' maxlength="200"></div>'; };
     var w = openModal('<h3>' + (x ? 'Record edit karo' : '➕ Naya record') + '</h3>' +
       '<form id="recF" autocomplete="off">' +
-        '<div class="field"><label>Category</label><select class="select" name="cat"' + (x ? ' disabled' : '') + '>' + CATS.map(function(c){ return '<option value="' + c[0] + '"' + (c[0] === cat ? ' selected' : '') + '>' + c[1] + '</option>'; }).join('') + '</select></div>' +
+        '<div class="field"><label>Kis cheez ka record karna hai?</label><select class="select" name="cat"' + (x ? ' disabled' : '') + '>' + catOpts + '</select></div>' +
         '<div id="recX">' +
           '<div class="field"><label>Naam / detail</label><input class="input" name="title" maxlength="80" placeholder="e.g. Jio ₹299 recharge" value="' + esc(x && x.cat !== 'petrol' ? x.title : '') + '"></div>' +
           '<div class="row2"><div class="field"><label>Date (kab kiya)</label><input class="input" type="date" name="date" value="' + esc(x && x.cat !== 'petrol' ? x.date : today) + '"></div>' +
@@ -168,7 +213,26 @@
             '<div class="field"><label>Kitne ₹ ka dalwaya</label><input class="input" type="number" inputmode="decimal" min="1" step="any" name="amt" placeholder="400" value="' + esc(x && x.cat === 'petrol' ? x.amt : '') + '"></div></div>' +
           '<div class="field"><label>Petrol rate (₹ / litre)</label><input class="input" type="number" inputmode="decimal" min="1" step="any" name="rate" placeholder="e.g. 105" value="' + esc(x && x.cat === 'petrol' ? x.rate : (D.fuel.rate || '')) + '"></div>' +
         '</div>' +
-        '<div class="field"><label>Note (optional)</label><input class="input" name="note" maxlength="120" value="' + esc(x ? x.note || '' : '') + '"></div>' +
+        '<div id="recE">' +
+          '<div class="field"><label>Expense / Income category</label><select class="select" name="e_cat">' + (cats || '<option value="">— pehle Expenses me category banao —</option>') + '</select></div>' +
+          '<div class="row2"><div class="field"><label>Amount (₹)</label><input class="input" type="number" inputmode="decimal" min="0" step="any" name="e_amt" placeholder="0"></div>' +
+            '<div class="field"><label>Date</label><input class="input" type="date" name="e_date" value="' + today + '"></div></div>' +
+        '</div>' +
+        '<div id="recW">' +
+          '<div class="field"><label>Date</label><input class="input" type="date" name="w_date" value="' + today + '"></div>' +
+          '<div class="row2">' + IN('w_name', 'Name') + IN('w_product', 'Product name') + '</div>' +
+          '<div class="row2">' + IN('w_number', 'Product no.') + IN('w_sticker', 'Sticker') + '</div>' +
+          '<div class="field"><label>Description</label><input class="input" name="w_desc" maxlength="500"></div>' +
+        '</div>' +
+        '<div id="recL">' +
+          '<div class="row2">' + IN('l_name', 'Customer Name') + IN('l_policyNo', 'Policy Number') + '</div>' +
+          '<div class="row2">' + IN('l_policyName', 'Policy Name', { ph:'e.g. Jeevan Anand' }) + IN('l_totalAmount', 'Sum Assured', { t:'number', m:'decimal' }) + '</div>' +
+          '<div class="row2">' + IN('l_nominee', 'Nominee') + IN('l_phone', 'Customer Mobile No.', { t:'tel', m:'tel' }) + '</div>' +
+          '<div class="row2">' + IN('l_amount', 'Premium Amount', { t:'number', m:'decimal' }) + '<div class="field"><label>Premium paid</label><select class="select" name="l_freq">' + freqs + '</select></div></div>' +
+          '<div class="row2">' + IN('l_startDate', 'Starting Date', { t:'date' }) + IN('l_endDate', 'Ending Date', { t:'date' }) + '</div>' +
+          IN('l_dueDate', 'Renewal / Premium Due Date', { t:'date' }) + grp + extra +
+        '</div>' +
+        '<div class="field" id="recN"><label>Note (optional)</label><input class="input" name="note" maxlength="120" value="' + esc(x ? x.note || '' : '') + '"></div>' +
         '<div class="rc-prev" id="recPrev"></div>' +
         '<div class="foot"><button type="button" class="btn ghost" data-no>Cancel</button><button type="submit" class="btn">Save</button></div>' +
       '</form>');
@@ -180,14 +244,21 @@
       return { id:x ? x.id : '_new', cat:'petrol', date:d, amt:amt, rate:rate, ltr:amt / rate, c:x ? x.c : Date.now() };
     }
     function sync(src){
-      var c = curCat(), isP = c === 'petrol';
-      $('#recX', w).style.display = isP ? 'none' : ''; $('#recP', w).style.display = isP ? '' : 'none';
+      var c = curCat(), isP = c === 'petrol', isS = c === 'lic' || c === 'work' || c === 'expense';
+      $('#recX', w).style.display = (isP || isS) ? 'none' : ''; $('#recP', w).style.display = isP ? '' : 'none';
+      $('#recE', w).style.display = c === 'expense' ? '' : 'none'; $('#recW', w).style.display = c === 'work' ? '' : 'none'; $('#recL', w).style.display = c === 'lic' ? '' : 'none';
+      $('#recN', w).style.display = (c === 'lic' || c === 'work') ? 'none' : '';
+      prev.style.whiteSpace = 'pre-line';
+      if (isS){
+        prev.textContent = c === 'expense' && !(SD.categories || []).length ? '⚠️ Pehle Expenses tab me category banao.' : { lic:'🛡️ Yeh LIC tab me save hoga (wahan bhi dikhega).', work:'🛠️ Yeh Work tab me save hoga (wahan bhi dikhega).', expense:'💸 Yeh Expenses tab me save hoga (wahan bhi dikhega).' }[c];
+        return;
+      }
       if (isP){
         var tf = tempFill();
         if (!tf){ prev.textContent = 'Amount aur rate daalo — yahin dikhega kitna petrol aaya aur kitne din chalega.'; return; }
         var items = D.items.filter(function(q){ return !x || q.id !== x.id; }).concat([tf]), P = petrol(items);
         prev.textContent = '⛽ ' + inr(tf.amt) + ' → ' + r1(tf.ltr) + ' L → ~' + Math.round(tf.ltr * D.fuel.mileage) + ' km' + (P ? '\n≈ ' + (P.over ? 'pehle hi khatam' : '~' + P.daysLeft + ' din chalega (khatam: ' + pretty(P.emptyIso) + ')') : '');
-        prev.style.whiteSpace = 'pre-line'; return;
+        return;
       }
       var d = E['date'].value, days = +E['days'].value, exp = E['exp'].value;
       if (src === 'exp' && okDate(d) && okDate(exp)){ var k = dayN(exp) - dayN(d); E['days'].value = k > 0 ? k : ''; }
@@ -199,9 +270,38 @@
     E['cat'].onchange = function(){ sync(''); };
     sync('');
     $('[data-no]', w).onclick = function(){ w.remove(); };
+
+    function secSave(c){
+      var need = { lic:'lic', work:'work', expense:'exp' }[c];
+      try { if (typeof can === 'function' && !can(need)){ if (typeof deny === 'function') deny(); return; } } catch(e){}
+      var call;
+      if (c === 'expense'){
+        var cat2 = E['e_cat'].value, amt = +E['e_amt'].value, d = E['e_date'].value;
+        if (!cat2) return say('Pehle Expenses tab me category banao.', true);
+        if (!(amt > 0)) return say('Amount daalo.', true);
+        if (!okDate(d)) return say('Date chuno.', true);
+        call = api('addExpense', { date:d, amount:amt, category:cat2, note:E['note'].value.trim() }).then(function(r){ S.d.expenses = S.d.expenses || []; S.d.expenses.push(r.expense); return '💸 Expenses me save: ' + cat2 + ' ' + inr(amt); });
+      } else if (c === 'work'){
+        var v = { date:E['w_date'].value, name:E['w_name'].value, product:E['w_product'].value, number:E['w_number'].value, sticker:E['w_sticker'].value, desc:E['w_desc'].value };
+        if (!okDate(v.date)) return say('Date chuno.', true);
+        if (!(v.name.trim() || v.product.trim() || v.number.trim() || v.sticker.trim() || v.desc.trim())) return say('Kam se kam ek field bharo.', true);
+        call = api('addWork', v).then(function(r){ S.d.work = S.d.work || []; S.d.work.push(r.work); return '🛠️ Work me save ho gaya: ' + (v.name || v.product || v.desc).slice(0, 40); });
+      } else {
+        var q = { name:E['l_name'].value, policyNo:E['l_policyNo'].value, policyName:E['l_policyName'].value, totalAmount:E['l_totalAmount'].value, nominee:E['l_nominee'].value, phone:E['l_phone'].value, amount:E['l_amount'].value, freq:E['l_freq'].value, startDate:E['l_startDate'].value, endDate:E['l_endDate'].value, dueDate:E['l_dueDate'].value, group:E['l_group'] ? E['l_group'].value : '', extra:{} };
+        f.querySelectorAll('[data-ex]').forEach(function(i){ if (i.value.trim()) q.extra[i.dataset.ex] = i.value.trim(); });
+        if (!(q.name.trim() || q.policyNo.trim())) return say('Customer name ya policy number daalo.', true);
+        if (q.startDate && q.endDate && q.endDate < q.startDate) return say('Ending date starting date se pehle nahi ho sakti.', true);
+        call = api('addLic', q).then(function(r){ S.d.lic = S.d.lic || []; S.d.lic.push(r.lic); return '🛡️ LIC me save ho gaya: ' + (q.name || q.policyNo); });
+      }
+      var btn = $('button[type=submit]', f); btn.disabled = true;
+      call.then(function(m){ w.remove(); D.f = c; D.msg = m + ' ✓'; say('Save ho gaya ✓'); draw(); })
+        .catch(function(er){ btn.disabled = false; try { handleErr(er); } catch(z){} });
+    }
+
     f.onsubmit = function(e){
       e.preventDefault();
       var c = curCat(), note = E['note'].value.trim(), it;
+      if (c === 'lic' || c === 'work' || c === 'expense') return secSave(c);
       if (c === 'petrol'){
         var tf = tempFill(); if (!tf) return say('Date, amount aur petrol rate daalo.', true);
         it = x || { id:'r' + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36), c:Date.now() };
@@ -220,7 +320,7 @@
       if (!x) D.items.push(it);
       var btn = $('button[type=submit]', f); btn.disabled = true;
       save().then(function(){
-        w.remove();
+        w.remove(); D.f = it.cat;
         if (it.cat === 'petrol'){
           var P = petrol(D.items);
           D.msg = '⛽ ' + inr(it.amt) + ' = ' + r1(it.ltr) + ' L (~' + Math.round(it.ltr * D.fuel.mileage) + ' km). ' + (P ? (P.over ? 'Estimate ke hisab se tank pehle hi khali.' : 'Roz ' + r1(D.fuel.daily) + ' km ke hisab se ~' + P.daysLeft + ' din chalegi, khatam ~' + pretty(P.emptyIso) + '.') + ' Khatam hone par WhatsApp alert aayega.' : '');
@@ -231,7 +331,7 @@
         say(D.msg.length > 90 ? 'Record save ho gaya ✓' : D.msg); draw();
       }).catch(function(er){ btn.disabled = false; try { handleErr(er); } catch(z){} load(); });
     };
-    setTimeout(function(){ try { (curCat() === 'petrol' ? E['amt'] : E['title']).focus(); } catch(e){} }, 60);
+    setTimeout(function(){ try { var c = curCat(); (c === 'petrol' ? E['amt'] : c === 'expense' ? E['e_amt'] : c === 'lic' ? E['l_name'] : c === 'work' ? E['w_name'] : E['title']).focus(); } catch(e){} }, 60);
   }
   function del(id){
     var x = find(id); if (!x) return;
