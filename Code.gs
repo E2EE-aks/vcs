@@ -160,7 +160,7 @@ function fail_(msg, code) {
 }
 
 var WRITE_ACTIONS = {
-  historyRestore: 1, saveLoginCfg: 1, evSaveTasks: 1, evMark: 1,
+  historyRestore: 1, saveLoginCfg: 1, evSaveTasks: 1, evMark: 1, recSave: 1,
   setup: 1, setAttendance: 1, geoMark: 1, geoPlaceSave: 1, geoPlaceDel: 1, saveSettings: 1, saveStatuses: 1, changeCredentials: 1,
   addExpense: 1, updateExpense: 1, deleteExpense: 1,
   saveLgAccount: 1, deleteLgAccount: 1, addLgEntry: 1, updateLgEntry: 1, deleteLgEntry: 1,
@@ -304,6 +304,8 @@ function route_(req) {
       case 'evGet':             out = evGet_(req); break;
       case 'evSaveTasks':       out = evSaveTasks_(req); break;
       case 'evMark':            out = evMark_(req); break;
+      case 'recGet':            out = recGet_(req); break;
+      case 'recSave':           out = recSave_(req); break;
       case 'getTheme':          out = { ok: true, theme: String(PropertiesService.getScriptProperties().getProperty('GLOBAL_THEME') || '') }; break;
       case 'saveStatuses':      out = saveStatuses_(req); break;
       case 'addStatus':         out = addStatus_(req); break;
@@ -1699,6 +1701,19 @@ function saveTheme_(req) {
   if (j.length > 30000) fail_('The design is too large.');
   try { var o = JSON.parse(j); if (!o || typeof o !== 'object') throw 0; } catch (e) { fail_('The design data is not valid.'); }
   PropertiesService.getScriptProperties().setProperty('GLOBAL_THEME', j);
+  return { ok: true };
+}
+
+// ---- Records tab (Recharge / Petrol / expiry): each user's own records in one property REC_<uid> (JSON: items, fuel, wa, alerts, alertAt) ----
+function recGet_(req) {
+  return { ok: true, data: String(PropertiesService.getScriptProperties().getProperty('REC_' + CTX.uid) || '') };
+}
+function recSave_(req) {
+  if (CTX.viewing) fail_('Not allowed.', 'PERM');
+  var j = String(req.data || '');
+  if (j.length > 40000) fail_('Too many records.');
+  try { var o = JSON.parse(j); if (!o || typeof o !== 'object' || Array.isArray(o)) throw 0; } catch (e) { fail_('The records data is not valid.'); }
+  PropertiesService.getScriptProperties().setProperty('REC_' + CTX.uid, j);
   return { ok: true };
 }
 

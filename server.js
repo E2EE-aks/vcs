@@ -1479,6 +1479,70 @@ function makeApp(store, env) {
   }
   { const t = setInterval(() => licWatch().catch(() => {}), 60000); if (t.unref) t.unref(); }
 
+  // ---------- Records tab: WhatsApp alerts for expiry (Recharge etc.) and for petrol running out ----------
+  // Data is read live from each user's own REC_<uid> property (written by the Records tab). Alert goes to the number saved in that user's Records > settings
+  // (the main admin falls back to the LIC alert number). Sent from the main admin's linked WhatsApp, once per alert per day, at the user's alert time (default 09:00 IST).
+  const recN_ = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? Math.round(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000) : NaN; };
+  const recIso_ = n => new Date(n * 86400000).toISOString().slice(0, 10);
+  function recPetrol_(d, today) {                                          // same maths as the Records tab: litres = amount / rate, daily use = daily km / mileage, leftover petrol carries into the next fill
+    const F = d.fuel || {}, mil = +F.mileage || 45, daily = +F.daily || 30;
+    const fl = (d.items || []).filter(x => x && x.cat === 'petrol' && +x.ltr > 0 && !isNaN(recN_(x.date))).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.c || 0) - (b.c || 0));
+    if (!fl.length) return null;
+    const lpd = daily / mil; let tank = 0, prev = null;
+    fl.forEach(f => { const n = recN_(f.date); if (prev !== null) tank = Math.max(0, tank - (n - prev) * lpd); tank += +f.ltr; prev = n; });
+    const t = recN_(today), rem = Math.max(0, tank - Math.max(0, t - prev) * lpd), emptyN = prev + Math.floor(tank / lpd);
+    return { id: fl[fl.length - 1].id, last: fl[fl.length - 1], rem, kmLeft: rem * mil, dl: emptyN - t, emptyIso: recIso_(emptyN) };
+  }
+  function recAlerts_(d, today) {
+    const out = [];
+    (d.items || []).forEach(x => {
+      if (!x || x.cat === 'petrol' || isNaN(recN_(x.exp))) return;
+      const dl = recN_(x.exp) - recN_(today); if ([3, 1, 0].indexOf(dl) < 0) return;
+      const nm = { recharge: '📱 Recharge', insurance: '🛡️ Insurance', subs: '🔁 Subscription' }[x.cat] || '📌 Record';
+      out.push({ key: 'x|' + x.id + '|' + x.exp + '|' + dl, text: (dl === 0 ? '⚠️ *' + nm + ' aaj expire ho raha hai*' : '⏰ *' + nm + ' ' + dl + ' din me expire hoga*') + '\n\n📌 ' + (x.title || 'Record') + '\n📅 Expiry: ' + licD_(x.exp) + (x.note ? '\n📝 ' + x.note : '') + '\n' + (dl === 0 ? '👉 Aaj hi renew kar lo.' : '👉 Time par renew kar lena.') });
+    });
+    const P = recPetrol_(d, today);
+    if (P && P.dl <= 1 && P.dl >= -2) {
+      const km = Math.round(P.kmLeft), head = P.dl < 0 ? '⛽ *Petrol khatam ho chuka hoga*' : P.dl === 0 ? '⛽ *Aaj petrol khatam ho sakta hai*' : '⛽ *Kal tak petrol khatam ho sakta hai*';
+      out.push({ key: 'p|' + P.id + '|' + (P.dl < 0 ? 'late' : P.dl), text: head + '\n\n🛵 Pichhla petrol: ' + licD_(P.last.date) + ' · ' + licRs_(P.last.amt) + ' (' + (Math.round(P.last.ltr * 10) / 10) + ' L)\n📅 Estimate khatam: ' + licD_(P.emptyIso) + (km > 0 ? '\n📏 ~' + km + ' km baaki' : '') + '\n👉 Petrol dalwa lo, phir Records me naya petrol record kar dena.' });
+    }
+    return out;
+  }
+  let recBusy = false;
+  async function recWatch() {
+    if (recBusy) return;
+    recBusy = true;
+    try {
+      if (!WA.isOpen('ADMIN')) return;
+      const n = attNow(); let def = ''; try { def = String(((await WA.licCfg()) || {}).to || ''); } catch (e) {}
+      const todo = await withWb(() => {
+        const P = globalThis.PropertiesService.getScriptProperties(), all = P.getProperties(), out = [];
+        let sent = {}; try { sent = JSON.parse(all.REC_SENT || '{}') || {}; } catch (e) {}
+        Object.keys(all).forEach(k => {
+          if (k.slice(0, 4) !== 'REC_' || k === 'REC_SENT') return;
+          let d; try { d = JSON.parse(all[k] || '{}'); } catch (e) { return; }
+          if (!d || typeof d !== 'object' || d.alerts === false) return;
+          if (n.hm < (/^\d\d:\d\d$/.test(d.alertAt || '') ? d.alertAt : '09:00')) return;
+          const to = String(d.wa || '').replace(/[^\d+]/g, '') || (k === 'REC_ADMIN' ? def : ''); if (!to) return;
+          recAlerts_(d, n.date).forEach(a => { const key = k.slice(4) + '|' + a.key; if (!sent[key]) out.push({ key, to, text: a.text }); });
+        });
+        return out;
+      });
+      for (const t of todo) {
+        try { await WA.sendText('ADMIN', t.to, t.text); }
+        catch (e) { warn('Records WhatsApp alert', e && e.message); break; }              // not sent -> not marked -> tried again next minute
+        await withWb(() => {
+          const P = globalThis.PropertiesService.getScriptProperties(); let sent = {}; try { sent = JSON.parse(P.getProperty('REC_SENT') || '{}') || {}; } catch (e) {}
+          sent[t.key] = n.date; const keep = {}; Object.keys(sent).filter(k => licDiff_(sent[k], n.date) <= 60).forEach(k => { keep[k] = sent[k]; });
+          P.setProperty('REC_SENT', JSON.stringify(keep));
+        });
+        await new Promise(r => setTimeout(r, 1500));
+      }
+    } catch (e) { warn('Records WhatsApp alert', e && e.message); }
+    finally { recBusy = false; }
+  }
+  { const t = setInterval(() => recWatch().catch(() => {}), 60000); if (t.unref) t.unref(); }
+
 
   // ---------- VCS alerts on WhatsApp ----------
   // 1) "Website update": every new commit on the deploy branch is sent to WhatsApp with WHAT is new (commit message, who, when, which files, +/- lines),
