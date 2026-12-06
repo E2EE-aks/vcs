@@ -2078,17 +2078,35 @@ module.exports = function makeWhatsApp(o) {
       return s;
     }
   }
+  const WA_PIN = [2, 3000, 1056491763];     // a WhatsApp Web version that WhatsApp accepted when this was written
+  /* the live WhatsApp Web version: WhatsApp answers 405 to versions that are too old */
+  async function liveWaVersion(B) {
+    try {
+      if (typeof B.fetchLatestWaWebVersion === 'function') {
+        const r = await Promise.race([B.fetchLatestWaWebVersion({}), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 9000))]);
+        if (r && r.version && r.isLatest !== false) return r.version;
+      }
+    } catch (e) {}
+    try {
+      const c = new AbortController(), t = setTimeout(() => c.abort(), 9000);
+      const r = await fetch('https://web.whatsapp.com/sw.js', { signal: c.signal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36' } });
+      const txt = await r.text(); clearTimeout(t);
+      const m = /"client_revision":\s*(\d+)/.exec(txt) || /client_revision\\?":\s*(\d+)/.exec(txt);
+      if (m && +m[1] > 1000000000) return [2, 3000, +m[1]];
+    } catch (e) {}
+    return null;
+  }
   async function open2(uid, s, gen) {
-    /* 6 ways to connect, tried in turn when WhatsApp closes the connection before a QR code (code 428 / 405 / timeouts).
-       WhatsApp now refuses the "Mac / Desktop + full history" identity, so the plain Chrome identity goes first; Mac Desktop is the last resort.
-       Once a way works it is remembered (goodVi) for every later reconnect. */
+    /* 6 ways to connect, tried in turn when WhatsApp closes the connection before a QR code (428 = identity refused, 405 = WhatsApp Web version refused).
+       ver: 'web' = the live WhatsApp Web version (read from web.whatsapp.com), 'pin' = a version known to be accepted, 'bail' = the version the library lists.
+       Mac Desktop + full history is the last resort. Once a way works it is remembered (goodVi) for every later reconnect. */
     const PLAN = [
-      { lib: 'legacy', br: 'ubuntu', ver: true,  hist: false, tag: 'A' },
-      { lib: 'alt',    br: 'ubuntu', ver: true,  hist: false, tag: 'B' },
-      { lib: 'legacy', br: 'ubuntu', ver: false, hist: false, tag: 'C' },
-      { lib: 'alt',    br: 'ubuntu', ver: false, hist: false, tag: 'D' },
-      { lib: 'legacy', br: 'mac',    ver: true,  hist: true,  tag: 'E' },
-      { lib: 'alt',    br: 'mac',    ver: true,  hist: true,  tag: 'F' }
+      { lib: 'legacy', br: 'ubuntu', ver: 'web',  hist: false, tag: 'A' },
+      { lib: 'alt',    br: 'ubuntu', ver: 'web',  hist: false, tag: 'B' },
+      { lib: 'legacy', br: 'ubuntu', ver: 'pin',  hist: false, tag: 'C' },
+      { lib: 'alt',    br: 'ubuntu', ver: 'pin',  hist: false, tag: 'D' },
+      { lib: 'legacy', br: 'ubuntu', ver: 'bail', hist: false, tag: 'E' },
+      { lib: 'alt',    br: 'mac',    ver: 'web',  hist: true,  tag: 'F' }
     ];
     const vi = (s.vi == null ? goodVi : s.vi) % PLAN.length, P = PLAN[vi];
     curMode = P.lib === 'alt' && libFor('alt') ? 'alt' : 'legacy';
@@ -2097,10 +2115,14 @@ module.exports = function makeWhatsApp(o) {
     const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers } = B;
     fs.mkdirSync(udir(uid), { recursive: true }); loadStore(uid, s);
     const { state, saveCreds } = await useMultiFileAuthState(udir(uid));
-    let version; try { version = (await Promise.race([fetchLatestBaileysVersion(), new Promise((_, no) => setTimeout(() => no(new Error('version timeout')), 8000))])).version; } catch (e) {}
+    let version;
+    if (P.ver === 'pin') version = WA_PIN;
+    else if (P.ver === 'web') { version = await liveWaVersion(B); if (!version) { try { version = (await Promise.race([fetchLatestBaileysVersion(), new Promise((_, no) => setTimeout(() => no(new Error('version timeout')), 8000))])).version; } catch (e) {} } }
+    else { try { version = (await Promise.race([fetchLatestBaileysVersion(), new Promise((_, no) => setTimeout(() => no(new Error('version timeout')), 8000))])).version; } catch (e) {} }
+    const verTxt = version ? version.join('.') : 'built-in';
     const browser = P.br === 'mac' ? (Browsers && Browsers.macOS ? Browsers.macOS('Desktop') : ['Mac OS', 'Desktop', '14.4.1'])
       : (Browsers && Browsers.ubuntu ? Browsers.ubuntu('Chrome') : ['Ubuntu', 'Chrome', '22.04.4']);
-    const useVer = P.ver && version;                                                          // false = the library's own built-in WhatsApp version
+    const useVer = !!version;                                                                 // none = the library's own built-in WhatsApp version
     const sock = makeWASocket(Object.assign({ auth: state, printQRInTerminal: false, logger: quietLog(), markOnlineOnConnect: false, syncFullHistory: P.hist, shouldSyncHistoryMessage: () => true, browser,
       connectTimeoutMs: 45000, defaultQueryTimeoutMs: 60000, keepAliveIntervalMs: 25000,
       getMessage: async key => { const m = key && s.sent && s.sent.get(key.id); return m || undefined; } }, useVer ? { version } : {}));      // WhatsApp asks "send this again" when a phone could not open a message: answer it from what we sent
@@ -2137,7 +2159,7 @@ module.exports = function makeWhatsApp(o) {
         if (code === DisconnectReason.loggedOut) { s.status = 'idle'; s.wantOn = false; s.chats.clear(); s.msgs.clear(); s.raw.clear(); s.pics.clear(); s.stat.clear(); s.media.clear(); s.name = s.number = ''; s.loaded = false; wipe(uid); forgetBackup(uid); return; }
         s.status = 'idle';
         const why = lastDisconnect && lastDisconnect.error && lastDisconnect.error.message ? String(lastDisconnect.error.message).slice(0, 80) : '';
-        if (code !== DisconnectReason.restartRequired) { if (!wasOpen) s.vi = vi + 1; s.err = 'WhatsApp closed the connection (code ' + (code || '?') + (why ? ': ' + why : '') + ') · Baileys ' + libVer() + ' · way ' + P.tag + ' · Node ' + process.version + (s.tries >= 1 ? ' · trying another way…' : ''); warn('WhatsApp close', code, why); }
+        if (code !== DisconnectReason.restartRequired) { if (!wasOpen) s.vi = vi + 1; s.trail = (s.trail || []).concat(P.tag + (P.lib === 'alt' && curMode !== 'alt' ? '(new library missing)' : '') + ' ' + (code || '?') + ' v' + verTxt).slice(-8); s.err = 'WhatsApp closed the connection (code ' + (code || '?') + (why ? ': ' + why : '') + ') · Baileys ' + libVer() + ' · Node ' + process.version + ' · tried: ' + s.trail.join(' | ') + (s.tries >= 1 ? ' · trying another way…' : ''); warn('WhatsApp close', code, why); }
         if (s.wantOn && s.tries >= 6) { s.wantOn = false; s.err = (s.err || 'Could not get a QR code.') + ' — gave up after 6 tries. Tap “Show QR code” to try again.'; }
         if (s.wantOn && s.tries < 6) { s.tries++; const wait = code === DisconnectReason.restartRequired ? 300 : Math.min(30000, 2500 * s.tries); setTimeout(() => { if (s.wantOn && !s.sock) open(uid).catch(e => warn('WhatsApp reconnect', e && e.message)); }, wait); }
       }
@@ -2241,7 +2263,7 @@ module.exports = function makeWhatsApp(o) {
     if (a === 'waStart') {
       L(); qrLib();
       if (s.status === 'open') return { ok: true, status: 'open' };
-      s.tries = 0; s.err = ''; if (req.full) s.vi = 0;                         // re-link: use the "Desktop" identity so WhatsApp sends the full old history
+      s.tries = 0; s.err = ''; s.trail = []; if (req.full) s.vi = 0;                         // re-link: use the "Desktop" identity so WhatsApp sends the full old history
       if (!s.sock && s.status !== 'starting') { if (!hasSaved(uid)) await restore(uid); if (!hasSaved(uid)) wipe(uid); await open(uid); }   // a half-finished old login is thrown away so a fresh QR appears
       const t0 = Date.now(); while (Date.now() - t0 < 9000 && (s.status === 'starting' || (s.status === 'idle' && s.wantOn))) await new Promise(r => setTimeout(r, 250));   // wait for the first QR
       return { ok: true, status: s.status, qr: s.status === 'qr' ? s.qr : '', error: s.status === 'idle' && !s.wantOn ? s.err : '' };
