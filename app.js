@@ -5105,6 +5105,7 @@ function vSettingsGrid(){
   if (isAdmin() && window.lcCard) grid.insertAdjacentHTML('beforeend', lcCard());
   if (isAdmin()) grid.insertAdjacentHTML('beforeend', sessCard());
   if (isAdmin()) grid.insertAdjacentHTML('beforeend', dnsCard());
+  if (S.me && S.me.primary && window.battCard) grid.insertAdjacentHTML('beforeend', battCard());
   if (S.me && S.me.primary) grid.insertAdjacentHTML('beforeend', liveCard());
   if (S.me && S.me.primary) grid.insertAdjacentHTML('beforeend', driveCard());
   if (S.me && S.me.primary) grid.insertAdjacentHTML('beforeend', histCard());
@@ -5153,8 +5154,9 @@ function statusCardHtml(){            // the "Attendance status codes" card (adm
 }
 
 /* ---------- Settings hub: one tile per card, tap a tile to open it ---------- */
-const SET_MATCH = [['dns','DNS lock'],['hist','Change history'],['sess','Stay signed in'],['photo','Profile photo'],['theme','Appearance'],['users','Users & access'],['groups','Groups'],['emps','Employees'],['general','General'],['security','Login & security'],['bio','Fingerprint'],['status','Attendance status codes'],['cats','Expense categories'],['export','Data & export'],['vcsproc','VCS Processing'],['drive','Google Drive'],['activity','Activity log'],['trash','Trash'],['dchat','Daily Chats'],['smart','Smart options'],['login','Login page'],['bbar','Bottom bar']];
+const SET_MATCH = [['batt','Battery alert'],['dns','DNS lock'],['hist','Change history'],['sess','Stay signed in'],['photo','Profile photo'],['theme','Appearance'],['users','Users & access'],['groups','Groups'],['emps','Employees'],['general','General'],['security','Login & security'],['bio','Fingerprint'],['status','Attendance status codes'],['cats','Expense categories'],['export','Data & export'],['vcsproc','VCS Processing'],['drive','Google Drive'],['activity','Activity log'],['trash','Trash'],['dchat','Daily Chats'],['smart','Smart options'],['login','Login page'],['bbar','Bottom bar']];
 const SET_DEF = {
+  batt:['🔋','Battery alert','WhatsApp message when charger is connected and battery is full'],
   dns:['🌐','DNS lock','Hide chosen options unless AdGuard / your DNS is active'],
   bbar:['🧭','Bottom bar','Size, font, colours and icons of the bottom bar'],
   smart:['✨','Smart options','Compact view, swipe back, call reactions, online alerts'],
@@ -5181,7 +5183,7 @@ const SET_DEF = {
 const SET_GROUPS = [
   ['Account & security', ['photo','security','sess','bio']],
   ['Customize', ['theme','bbar','login','smart','general']],
-  ['Version Control System -OS', ['emps','users','dns','groups','vcsproc','export','drive','activity','hist','trash','dchat']]
+  ['Version Control System -OS', ['emps','users','dns','batt','groups','vcsproc','export','drive','activity','hist','trash','dchat']]
 ];
 function setHint(k){
   try {

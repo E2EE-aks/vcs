@@ -1653,6 +1653,29 @@ function makeApp(store, env) {
     metroAt = Date.now();
     return { ok: true, sent: true };
   }
+  // ---------- battery alert: charger connected / battery full -> WhatsApp message to the alert number ----------
+  const battLast = { plug: 0, full: 0, test: 0 };
+  async function battRoute(r) {
+    const uid = globalThis.checkToken_(r.token); if (!uid) globalThis.fail_('Session expired. Please log in again.', 'AUTH');
+    if (uid !== 'ADMIN') globalThis.fail_('Only the main admin can use this.', 'PERM');
+    const kind = ['plug', 'full', 'test'].includes(r.kind) ? r.kind : '';
+    if (!kind) globalThis.fail_('Unknown battery alert.', 'BATT');
+    if (Date.now() - battLast[kind] < (kind === 'full' ? 10 * 60000 : 30000)) return { ok: true, repeat: true };   // the phone retries: never send the same alert twice in a row
+    if (!WA.isOpen('ADMIN')) globalThis.fail_('WhatsApp connected nahi hai.', 'VCSWA');
+    const to = await vwTo(); if (!to) globalThis.fail_('Alert number set nahi hai.', 'VCSWA');
+    const lv = Number(r.level), pct = lv >= 0 && lv <= 100 ? Math.round(lv) + '%' : '';
+    const dev = String(r.device || '').replace(/[^\w .\-]/g, '').slice(0, 40).trim();
+    const n = attNow();
+    const head = kind === 'plug' ? '🔌 *Charger connect ho gaya*' : kind === 'full' ? '🔋 *Battery full ho gayi (100%)* ✅\nCharger nikaal do' : '🔋 *Battery alert test* ✅';
+    await WA.sendText('ADMIN', to, head + (pct && kind !== 'full' ? '\n🔋 Battery: ' + pct : '') + (dev ? '\n📱 ' + dev : '') + '\n📅 ' + n.date + '  🕒 ' + n.hm + ' IST');
+    battLast[kind] = Date.now();
+    return { ok: true, sent: true };
+  }
+  const fastBatt = body => {
+    let r; try { r = JSON.parse(body); } catch (e) { return null; }
+    if (!r || r.action !== 'battAlert') return null;
+    return Promise.resolve().then(() => battRoute(r)).catch(errOut);
+  };
   const fastMetro = body => {
     let r; try { r = JSON.parse(body); } catch (e) { return null; }
     if (!r || r.action !== 'geoAlert') return null;
@@ -2126,7 +2149,7 @@ function makeApp(store, env) {
   };
   const handle0 = body => {
     const tr = live.begin(body), fin = r => { live.end(tr, r); return r; }, crash = e => { live.end(tr, { ok: false, code: 'CRASH', error: e && e.message }, true); throw e; };
-    const fast = live.within(tr, () => fastExp(body) || fastCall(body) || fastLive(body) || fastMail(body) || fastPayShot(body) || fastTg(body) || fastWa(body) || fastYt(body) || fastPush(body) || fastSites(body) || fastTools(body) || fastStock(body) || fastVw(body) || fastMetro(body) || fastRtc(body) || fastTr(body) || fastRingtone(body));
+    const fast = live.within(tr, () => fastExp(body) || fastCall(body) || fastLive(body) || fastMail(body) || fastPayShot(body) || fastTg(body) || fastWa(body) || fastYt(body) || fastPush(body) || fastSites(body) || fastTools(body) || fastStock(body) || fastVw(body) || fastMetro(body) || fastBatt(body) || fastRtc(body) || fastTr(body) || fastRingtone(body));
     if (fast) { live.started(tr); return fast.then(fin, crash); }                         // fast lane: never waits behind sheet saves
     const job = () => live.within(tr, () => { live.started(tr); return run(body); });
     return (chain = chain.then(job, job)).then(fin, crash);

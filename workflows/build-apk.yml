@@ -370,6 +370,35 @@ jobs:
           grep -q "ks.geo.KsGeoPlugin\$GeoReceiver" $M || sed -i "s#</application>#    <receiver android:name=\"ks.geo.KsGeoPlugin\$GeoReceiver\" android:exported=\"false\" />\n    <receiver android:name=\"ks.geo.KsGeoPlugin\$BootReceiver\" android:exported=\"true\"><intent-filter><action android:name=\"android.intent.action.BOOT_COMPLETED\" /></intent-filter></receiver>\n    </application>#" $M
           grep -n "KsGeoPlugin\|BACKGROUND_LOCATION" $M android/app/src/main/java/*/*/*/MainActivity.java
 
+      - name: Battery alert (charger connected / battery full -> WhatsApp) - native plugin
+        run: |
+          set -e
+          [ -f KsBattPlugin.java ] || { echo "::warning::KsBattPlugin.java missing - battery alert will only work while the app is open"; exit 0; }
+          JAVA_DIR=android/app/src/main/java
+          mkdir -p $JAVA_DIR/ks/batt
+          cp KsBattPlugin.java $JAVA_DIR/ks/batt/
+          python3 - <<'PY'
+          import glob
+          ma = glob.glob('android/app/src/main/java/**/MainActivity.java', recursive=True)[0]
+          j = open(ma, encoding='utf-8').read()
+          if 'KsBattPlugin' not in j:
+              j = j.replace('super.onCreate(savedInstanceState);', 'registerPlugin(ks.batt.KsBattPlugin.class);\n    super.onCreate(savedInstanceState);', 1)
+              open(ma, 'w', encoding='utf-8').write(j)
+          m = 'android/app/src/main/AndroidManifest.xml'
+          x = open(m, encoding='utf-8').read()
+          if 'ks.batt.KsBattPlugin$BattReceiver' not in x:
+              rc = ('    <receiver android:name="ks.batt.KsBattPlugin$BattReceiver" android:exported="true"><intent-filter>'
+                    '<action android:name="android.intent.action.ACTION_POWER_CONNECTED" />'
+                    '<action android:name="android.intent.action.ACTION_POWER_DISCONNECTED" />'
+                    '<action android:name="android.intent.action.BOOT_COMPLETED" />'
+                    '<action android:name="android.intent.action.MY_PACKAGE_REPLACED" />'
+                    '</intent-filter></receiver>\n    </application>')
+              x = x.replace('</application>', rc, 1)
+              open(m, 'w', encoding='utf-8').write(x)
+          print('battery plugin added')
+          PY
+          grep -n "KsBattPlugin" android/app/src/main/AndroidManifest.xml android/app/src/main/java/*/*/*/MainActivity.java
+
       - name: Firebase (notifications when the app is closed)
         run: |
           if [ -n "$GSJ" ]; then
