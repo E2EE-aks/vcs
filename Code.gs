@@ -160,7 +160,7 @@ function fail_(msg, code) {
 }
 
 var WRITE_ACTIONS = {
-  historyRestore: 1, saveLoginCfg: 1, evSaveTasks: 1, evMark: 1, recSave: 1,
+  historyRestore: 1, saveLoginCfg: 1, saveDnsGate: 1, evSaveTasks: 1, evMark: 1, recSave: 1,
   setup: 1, setAttendance: 1, geoMark: 1, geoPlaceSave: 1, geoPlaceDel: 1, saveSettings: 1, saveStatuses: 1, changeCredentials: 1,
   addExpense: 1, updateExpense: 1, deleteExpense: 1,
   saveLgAccount: 1, deleteLgAccount: 1, addLgEntry: 1, updateLgEntry: 1, deleteLgEntry: 1,
@@ -192,7 +192,7 @@ var NEED = {
   setTimetable: 'tt', addTtCat: 'tt', updateTtCat: 'tt', deleteTtCat: 'tt'
 };
 // Only admins may do these
-var ADMIN_ONLY = { birthdayList: 1, saveLoginCfg: 1, setMySession: 1, saveSettings: 1, saveStatuses: 1, addStatus: 1, deleteStatus: 1, loginLog: 1, loginPhotos: 1, listGroups: 1, saveGroup: 1, deleteGroup: 1, ttCalStatus: 1, driveStatus: 1, driveAuthUrl: 1, driveDisconnect: 1 };
+var ADMIN_ONLY = { birthdayList: 1, saveLoginCfg: 1, saveDnsGate: 1, setMySession: 1, saveSettings: 1, saveStatuses: 1, addStatus: 1, deleteStatus: 1, loginLog: 1, loginPhotos: 1, listGroups: 1, saveGroup: 1, deleteGroup: 1, ttCalStatus: 1, driveStatus: 1, driveAuthUrl: 1, driveDisconnect: 1 };
 // Admins, and any user the admin ticked "Can add new users" for. Such a user only ever manages the users HE added.
 var USER_MGR = { listUsers: 1, saveUser: 1, deleteUser: 1, kickUser: 1, setAvatar: 1 };
 
@@ -298,6 +298,7 @@ function route_(req) {
       case 'geoPlaceDel':       out = geoPlaceDel_(req); break;
       case 'saveSettings':      out = saveSettings_(req); break;
       case 'saveLoginCfg':      out = saveLoginCfg_(req); break;
+      case 'saveDnsGate':       out = saveDnsGate_(req); break;
       case 'saveTheme':         out = saveTheme_(req); break;
       case 'saveMyMenu':        out = saveMyMenu_(req); break;
       case 'getMyMenu':         out = { ok: true, menu: String(PropertiesService.getScriptProperties().getProperty('MYMENU_' + CTX.uid) || '') }; break;
@@ -694,7 +695,7 @@ function meOf_(values) {
     actLog: CTX.role === 'admin', actUsers: false,
     viewing: CTX.viewing, viewId: CTX.owner, viewName: CTX.viewName, group: CTX.group ? groupInfo_(CTX.group) : null,
     sessHours: sessHours_(CTX.uid), birthday: String(PropertiesService.getScriptProperties().getProperty('BD_' + (CTX.uid || 'ADMIN')) || ''),
-    payDueMs: (function () { var t = parseDue_(CTX.payDue); return isNaN(t) ? 0 : t; })(), tempUntilMs: tempExpiry_(CTX.uid) || 0, accUntilMs: accExpiry_(CTX.uid) || 0, accMsg: ACC_MSG, theme: String(PropertiesService.getScriptProperties().getProperty('GLOBAL_THEME') || ''), serverNow: Date.now() };
+    payDueMs: (function () { var t = parseDue_(CTX.payDue); return isNaN(t) ? 0 : t; })(), tempUntilMs: tempExpiry_(CTX.uid) || 0, accUntilMs: accExpiry_(CTX.uid) || 0, accMsg: ACC_MSG, theme: String(PropertiesService.getScriptProperties().getProperty('GLOBAL_THEME') || ''), dnsGate: String(PropertiesService.getScriptProperties().getProperty('DNS_GATE') || ''), serverNow: Date.now() };
 }
 
 // ---------- LOGIN ----------
@@ -1692,6 +1693,15 @@ function saveLoginCfg_(req) {
   var ver = P.getProperty('LOGIN_IMGV') || '';
   if (changed) { ver = String(new Date().getTime()); P.setProperty('LOGIN_IMGV', ver); }
   return { ok: true, loginImgv: ver };
+}
+
+// ---------- DNS LOCK (Settings > DNS lock; admin only): which menu options need AdGuard / the owner's DNS. One setting for every phone. ----------
+function saveDnsGate_(req) {
+  var j = String(req.cfg || '');
+  if (j.length > 4000) fail_('The DNS lock data is too large.');
+  var o; try { o = JSON.parse(j); if (!o || typeof o !== 'object' || Array.isArray(o)) throw 0; } catch (e) { fail_('The DNS lock data is not valid.'); }
+  PropertiesService.getScriptProperties().setProperty('DNS_GATE', j);
+  return { ok: true };
 }
 
 // The design (colours, layout, menu, bottom bar) is ONE for everybody. Only an admin, or a user the admin ticked "Can change theme & customisation", may change it.

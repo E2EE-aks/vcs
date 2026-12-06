@@ -600,6 +600,7 @@ function ingest(d){
   S.d.timetable = S.d.timetable || {}; S.d.ttCats = S.d.ttCats || [];
   S.me = S.d.me || null; S.meAt = Date.now(); if (!isAdmin()) S.as = null;
   try { thFromServer(S.me && S.me.theme); } catch(e){}
+  try { dnsFrom(S.me && S.me.dnsGate); } catch(e){}
   pickEmp(S.emp || store.get(EK));
 }
 const sigOf = d => JSON.stringify({ ...d, me: null });
@@ -804,26 +805,51 @@ function deny(){ toast('You have view-only access to this section', true); }
 const SECT = { attendance:'att', expenses:'exp', work:'work', timetable:'tt', passwords:'pw', links:'link', lic:'lic', vcs:'vcs', rack:'rack' };
 const SECT_NAME = { attendance:'Attendance', expenses:'Expenses', work:'Work', timetable:'Time Table', passwords:'Passwords', links:'Links', lic:'LIC', vcs:'VCS Complaints', rack:'Rack Mapping' };
 
-/* ---------- Links tab only when this device uses AdGuard DNS ----------
-   How it knows: AdGuard DNS blocks ad domains (the lookup fails at once). Without AdGuard DNS they load normally.
-   A normal site (gstatic) must load first, so being offline never counts as "AdGuard".  Set DNS_REQUIRED = false to show Links always. */
-const DNS_REQUIRED = true;
+/* ---------- DNS lock: chosen options are shown only while this device uses the DNS set in Settings > DNS lock ----------
+   Admin controls (Settings > DNS lock): lock ON / OFF, which DNS (AdGuard or your own), and which menu options are hidden without it.
+   How it knows: a blocking DNS (AdGuard ...) makes ad domains fail at once; "own DNS" uses the test addresses you type.
+   A normal site (gstatic) must load first, so being offline never counts as "DNS active". Settings and Profile are never locked. */
 const DNS_TEST = ['https://googleads.g.doubleclick.net/pagead/id', 'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js', 'https://adservice.google.com/'];
-const DNSOK = { ok: !DNS_REQUIRED };      // hidden until the check below has proven AdGuard DNS (nothing is remembered between refreshes)
+const DNS_NEVER = ['settings', 'profile'];
+let DNSG = { on:true, dns:'adguard', mode:'blocked', urls:'', views:['links'] };   // default = the old behaviour (Links only with AdGuard)
+const DNSOK = { ok:false };                        // false until the check below has proven the DNS (nothing is remembered between refreshes)
+let DNSHID = [];
+const dnsGated = v => !!DNSG.on && DNSG.views.includes(v) && !DNS_NEVER.includes(v);
+const dnsAllows = v => !dnsGated(v) || DNSOK.ok;
+function dnsClean(o){
+  o = o && typeof o === 'object' ? o : {};
+  return { on: o.on !== false, dns: o.dns === 'custom' ? 'custom' : 'adguard', mode: o.mode === 'opens' ? 'opens' : 'blocked', urls: String(o.urls || '').slice(0, 600),
+    views: (Array.isArray(o.views) ? o.views : ['links']).map(String).filter(v => !DNS_NEVER.includes(v)).slice(0, 60) };
+}
+function dnsFrom(str){                              // config from the server (same for every phone)
+  let o = null; try { o = str ? JSON.parse(str) : null; } catch(e){}
+  const n = dnsClean(o || DNSG);
+  if (JSON.stringify(n) !== JSON.stringify(DNSG)){ DNSG = n; setTimeout(() => dnsCheck(true), 50); }
+}
+function dnsUrls(c){
+  if (c.dns !== 'custom') return DNS_TEST;
+  return String(c.urls || '').split(/[\s,;]+/).filter(Boolean).slice(0, 5).map(u => /^https?:\/\//i.test(u) ? u : 'https://' + u);
+}
 function dnsProbe(u){                              // 'ok' = reached, 'blocked' = lookup failed, 'slow' = no answer in time (unknown)
   return new Promise(res => {
     const c = new AbortController(), t = setTimeout(() => { c.abort(); res('slow'); }, 5000);
     fetch(u, { mode: 'no-cors', cache: 'no-store', signal: c.signal }).then(() => { clearTimeout(t); res('ok'); }, () => { clearTimeout(t); res(c.signal.aborted ? 'slow' : 'blocked'); });
   });
 }
+async function dnsDetect(c){                       // true = the DNS is active, false = not active, null = offline / cannot tell
+  const ctl = await dnsProbe('https://www.gstatic.com/generate_204');
+  if (ctl !== 'ok') return null;
+  const urls = dnsUrls(c); if (!urls.length) return false;
+  const r = await Promise.all(urls.map(dnsProbe));
+  return c.mode === 'opens' && c.dns === 'custom' ? r.includes('ok') : r.includes('blocked');
+}
 let dnsBusy = false;
-async function dnsCheck(){
-  if (!DNS_REQUIRED || dnsBusy) return; dnsBusy = true;
+async function dnsCheck(force){
+  if (!DNSG.on || !DNSG.views.length || dnsBusy){ if (force === true && S.token && S.d) applyAccess(); return; }
+  dnsBusy = true;
   try {
-    const ctl = await dnsProbe('https://www.gstatic.com/generate_204');
-    const r = ctl === 'ok' ? await Promise.all(DNS_TEST.map(dnsProbe)) : [];
-    const ok = r.includes('blocked');                    // anything else (no AdGuard, offline, slow) = Links hidden
-    if (ok !== DNSOK.ok){
+    const ok = (await dnsDetect(DNSG)) === true;       // anything else (no DNS, offline, slow) = locked options hidden
+    if (ok !== DNSOK.ok || force === true){
       DNSOK.ok = ok;
       if (S.token && S.d){ const was = S.view; applyAccess(); if (S.view !== was) go(S.view); }
     }
@@ -832,13 +858,49 @@ async function dnsCheck(){
 setTimeout(dnsCheck, 300); setInterval(() => { if (!document.hidden) dnsCheck(); }, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) dnsCheck(); });
 window.addEventListener('online', dnsCheck);
+/* Settings > DNS lock card (admin only) */
+function dnsCard(){
+  const g = DNSG, labels = Object.keys(TITLES).filter(v => !DNS_NEVER.includes(v));
+  const box = labels.map(v => `<label class="check" style="display:flex;gap:6px;align-items:center"><input type="checkbox" class="dnsV" value="${v}" ${g.views.includes(v) ? 'checked' : ''}> <span>${esc(TITLES[v][0])}</span></label>`).join('');
+  return `<div class="card"><h3>🌐 DNS lock</h3>
+    <p class="muted" style="margin-bottom:12px">Chosen menu options show only while this phone uses your DNS. Without it they stay hidden. Settings and Profile are never locked.</p>
+    <label class="check" style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" id="dnsOn" ${g.on ? 'checked' : ''}> <b>Lock ON</b> <span class="muted">(OFF = everything is always visible)</span></label>
+    <div class="field"><label>Which DNS</label><select class="select" id="dnsKind" onchange="dnsUi()"><option value="adguard" ${g.dns === 'adguard' ? 'selected' : ''}>AdGuard DNS</option><option value="custom" ${g.dns === 'custom' ? 'selected' : ''}>My own / other DNS</option></select></div>
+    <div id="dnsCustom" class="${g.dns === 'custom' ? '' : 'hidden'}">
+      <div class="field"><label>Test addresses (one or more, comma separated)</label><input class="input" id="dnsUrls" placeholder="example.com, ads.example.net" value="${esc(g.urls)}"></div>
+      <div class="field"><label>DNS counts as active when</label><select class="select" id="dnsMode"><option value="blocked" ${g.mode === 'blocked' ? 'selected' : ''}>a test address is BLOCKED (does not open)</option><option value="opens" ${g.mode === 'opens' ? 'selected' : ''}>a test address OPENS (only works on my DNS)</option></select></div>
+    </div>
+    <div class="field"><label>Hide these options without the DNS</label><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px">${box}</div></div>
+    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" type="button" onclick="dnsSave()">Save</button><button class="btn ghost" type="button" onclick="dnsTest()">Test this phone now</button></div>
+    <div id="dnsRes" class="muted" style="margin-top:10px"></div></div>`;
+}
+function dnsUi(){ const c = $('#dnsCustom'); if (c) c.classList.toggle('hidden', ($('#dnsKind') || {}).value !== 'custom'); }
+function dnsRead(){
+  return dnsClean({ on: !!($('#dnsOn') || {}).checked, dns: ($('#dnsKind') || {}).value, mode: ($('#dnsMode') || {}).value, urls: ($('#dnsUrls') || {}).value,
+    views: [...document.querySelectorAll('.dnsV:checked')].map(x => x.value) });
+}
+async function dnsTest(){
+  const out = $('#dnsRes'); if (!out) return; out.textContent = 'Checking…';
+  const c = dnsRead(), r = await dnsDetect(c);
+  out.textContent = r === null ? '⚠️ No internet (or very slow). Cannot tell.' : r ? '✅ DNS is ACTIVE on this phone: locked options will show.' : '❌ DNS is NOT active on this phone: locked options stay hidden.';
+}
+async function dnsSave(){
+  const c = dnsRead();
+  if (c.on && c.dns === 'custom' && !dnsUrls(c).length) return toast('Type at least one test address for your own DNS', true);
+  try {
+    const j = JSON.stringify(c); await api('saveDnsGate', { cfg: j });
+    if (S.me) S.me.dnsGate = j; DNSG = c; DNSOK.ok = false; toast('DNS lock saved ✓'); dnsCheck(true);
+  } catch(e){ handleErr(e); }
+}
 function applyAccess(){
   const p = perms();
   const hide = (v, h) => { const b = document.querySelector(`#nav [data-v="${v}"]`); if (b) b.classList.toggle('hidden', h); };
+  DNSHID.forEach(v => { const b = document.querySelector(`#nav [data-v="${v}"]`); if (b) b.classList.remove('hidden'); }); DNSHID = [];   // DNS lock: start clean, re-lock below
   const chatOnly = ['att','exp','work','pw','link','lic','vcs','rack','tt'].every(k => p[k] === 'none') && !isAdmin();
   hide('dashboard', chatOnly);
-  hide('attendance', p.att === 'none'); hide('expenses', p.exp === 'none'); hide('work', p.work === 'none'); hide('timetable', p.tt === 'none'); hide('passwords', p.pw === 'none'); hide('links', p.link === 'none' || !DNSOK.ok); hide('lic', p.lic === 'none'); hide('vcs', p.vcs === 'none'); hide('rack', p.rack === 'none'); hide('logins', !isAdmin()); hide('deploy', !(S.me && S.me.primary)); hide('version', true); hide('updates', !!(S.me && S.me.primary)); hide('pay', !(S.me && S.me.primary));
-  if ((S.view === 'links' && !DNSOK.ok) || (SECT[S.view] && p[SECT[S.view]] === 'none') || (S.view === 'logins' && !isAdmin()) || (S.view === 'deploy' && !(S.me && S.me.primary)) || (S.view === 'version' && !(S.me && S.me.primary)) || (S.view === 'pay' && !(S.me && S.me.primary))) S.view = chatOnly ? 'chat' : 'dashboard';
+  hide('attendance', p.att === 'none'); hide('expenses', p.exp === 'none'); hide('work', p.work === 'none'); hide('timetable', p.tt === 'none'); hide('passwords', p.pw === 'none'); hide('links', p.link === 'none'); hide('lic', p.lic === 'none'); hide('vcs', p.vcs === 'none'); hide('rack', p.rack === 'none'); hide('logins', !isAdmin()); hide('deploy', !(S.me && S.me.primary)); hide('version', true); hide('updates', !!(S.me && S.me.primary)); hide('pay', !(S.me && S.me.primary));
+  if (!DNSOK.ok) DNSG.views.forEach(v => { if (dnsGated(v)){ hide(v, true); DNSHID.push(v); } });   // DNS lock: hidden until the DNS is proven
+  if ((dnsGated(S.view) && !DNSOK.ok) || (SECT[S.view] && p[SECT[S.view]] === 'none') || (S.view === 'logins' && !isAdmin()) || (S.view === 'deploy' && !(S.me && S.me.primary)) || (S.view === 'version' && !(S.me && S.me.primary)) || (S.view === 'pay' && !(S.me && S.me.primary))) S.view = chatOnly ? 'chat' : 'dashboard';
   try { if (S.me && S.me.primary && (S.view === 'version' || S.view === 'updates')){ DEP.tab = S.view; S.view = 'deploy'; } } catch(e){}   // Version + Updates live inside Deploy for the main admin
   try { if (S.me && S.me.primary && localStorage.getItem('ks_apk_chain')) akcResume(); } catch(e){}
   if (S.view === 'livechat' && !(S.me && S.me.primary)) S.view = chatOnly ? 'chat' : 'dashboard';
@@ -2925,7 +2987,7 @@ function dashSearch(q){
   if (P.work !== 'none') add('Work', (D.work || []).filter(x => hit([x.date, x.name, x.product, x.number].join(' '))).sort((a, b) => String(b.date).localeCompare(String(a.date)))
     .map(x => row('🛠️', x.name || '—', [fmtDateNice(x.date), x.product, x.number].filter(Boolean).join(' · '), `go('work')`)));
   if (P.pw !== 'none') add('Passwords', (D.passwords || []).filter(x => hit([x.url, x.user].join(' '))).map(x => row('🔑', x.url || '—', x.user || '', `go('passwords')`)));
-  if (P.link !== 'none' && DNSOK.ok) add('Links', (D.links || []).filter(x => hit([x.name, x.type, x.link].join(' '))).map(x => row('🔗', x.name || '—', [x.type, x.link].filter(Boolean).join(' · '), `go('links')`)));
+  if (P.link !== 'none' && dnsAllows('links')) add('Links', (D.links || []).filter(x => hit([x.name, x.type, x.link].join(' '))).map(x => row('🔗', x.name || '—', [x.type, x.link].filter(Boolean).join(' · '), `go('links')`)));
   box.classList.remove('hidden');
   box.innerHTML = groups.length ? groups.map(g => `<div class="dsrch-g">${esc(g[0])}</div>${g[1].join('')}`).join('') : '<div class="empty-state">Nothing found</div>';
 }
@@ -5042,6 +5104,7 @@ function vSettingsGrid(){
   grid.insertAdjacentHTML('beforeend', (thCan() && window.bbCard) ? bbCard() : '');
   if (isAdmin() && window.lcCard) grid.insertAdjacentHTML('beforeend', lcCard());
   if (isAdmin()) grid.insertAdjacentHTML('beforeend', sessCard());
+  if (isAdmin()) grid.insertAdjacentHTML('beforeend', dnsCard());
   if (S.me && S.me.primary) grid.insertAdjacentHTML('beforeend', liveCard());
   if (S.me && S.me.primary) grid.insertAdjacentHTML('beforeend', driveCard());
   if (S.me && S.me.primary) grid.insertAdjacentHTML('beforeend', histCard());
@@ -5090,8 +5153,9 @@ function statusCardHtml(){            // the "Attendance status codes" card (adm
 }
 
 /* ---------- Settings hub: one tile per card, tap a tile to open it ---------- */
-const SET_MATCH = [['hist','Change history'],['sess','Stay signed in'],['photo','Profile photo'],['theme','Appearance'],['users','Users & access'],['groups','Groups'],['emps','Employees'],['general','General'],['security','Login & security'],['bio','Fingerprint'],['status','Attendance status codes'],['cats','Expense categories'],['export','Data & export'],['vcsproc','VCS Processing'],['drive','Google Drive'],['activity','Activity log'],['trash','Trash'],['dchat','Daily Chats'],['smart','Smart options'],['login','Login page'],['bbar','Bottom bar']];
+const SET_MATCH = [['dns','DNS lock'],['hist','Change history'],['sess','Stay signed in'],['photo','Profile photo'],['theme','Appearance'],['users','Users & access'],['groups','Groups'],['emps','Employees'],['general','General'],['security','Login & security'],['bio','Fingerprint'],['status','Attendance status codes'],['cats','Expense categories'],['export','Data & export'],['vcsproc','VCS Processing'],['drive','Google Drive'],['activity','Activity log'],['trash','Trash'],['dchat','Daily Chats'],['smart','Smart options'],['login','Login page'],['bbar','Bottom bar']];
 const SET_DEF = {
+  dns:['🌐','DNS lock','Hide chosen options unless AdGuard / your DNS is active'],
   bbar:['🧭','Bottom bar','Size, font, colours and icons of the bottom bar'],
   smart:['✨','Smart options','Compact view, swipe back, call reactions, online alerts'],
   login:['🔑','Login page','Pictures, texts, fonts and colours of the sign-in screen'],
@@ -5117,7 +5181,7 @@ const SET_DEF = {
 const SET_GROUPS = [
   ['Account & security', ['photo','security','sess','bio']],
   ['Customize', ['theme','bbar','login','smart','general']],
-  ['Version Control System -OS', ['emps','users','groups','vcsproc','export','drive','activity','hist','trash','dchat']]
+  ['Version Control System -OS', ['emps','users','dns','groups','vcsproc','export','drive','activity','hist','trash','dchat']]
 ];
 function setHint(k){
   try {
