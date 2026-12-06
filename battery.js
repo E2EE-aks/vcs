@@ -22,11 +22,11 @@
   }
 
   /* browser fallback: only while the page is open */
-  function webCheck(){
+  function webCheck(late){                                                     // late = the page was asleep: do not announce an old plug-in as if it were new
     if (!batt || !ready() || !isOn()) return;
     var chg = !!batt.charging, pct = Math.round((batt.level || 0) * 100);
     if (wasChg === null){ wasChg = chg; sentFull = false; return; }          // first look: no message for the state we start in
-    if (chg && !wasChg){ sentFull = false; send('plug', pct).catch(function(){}); }
+    if (chg && !wasChg){ sentFull = false; if (late !== true) send('plug', pct).catch(function(){}); }
     if (!chg && wasChg){ sentFull = false; }
     wasChg = chg;
     if (chg && pct >= 100 && !sentFull){ sentFull = true; send('full', pct).catch(function(){ sentFull = false; }); }
@@ -35,7 +35,9 @@
     if (batt || !navigator.getBattery) return;
     navigator.getBattery().then(function(b){
       batt = b;
-      ['chargingchange', 'levelchange'].forEach(function(ev){ b.addEventListener(ev, webCheck); });
+      ['chargingchange', 'levelchange'].forEach(function(ev){ b.addEventListener(ev, function(){ webCheck(); }); });
+      setInterval(function(){ webCheck(); }, 20000);                          // back-up: some browsers miss battery events
+      document.addEventListener('visibilitychange', function(){ if (!document.hidden) webCheck(true); });
       webCheck();
     }).catch(function(){});
   }
@@ -54,7 +56,7 @@
 
   window.battCard = function(){
     var on = isOn();
-    var how = KB ? 'Android app: works even when the app is closed.' : (navigator.getBattery ? 'This browser: works only while the app page is open. Use the Android app for always-on alerts.' : 'This browser cannot read the battery. Use the Android app.');
+    var how = KB ? 'Android app: works even when the app is closed.' : (navigator.getBattery ? 'This browser: works ONLY while this page stays open on screen (a browser cannot watch the battery once the page is closed or the phone is locked). Use the Android app for always-on alerts.' : 'This browser cannot read the battery at all (iPhone / Safari / Firefox). Use the Android app.');
     return '<div class="card"><h3>🔋 Battery alert</h3>' +
       '<p class="muted" style="margin-bottom:12px">WhatsApp message when the charger is connected and when the battery reaches 100%. ' + how + '</p>' +
       '<label class="check" style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" id="battOn" ' + (on ? 'checked' : '') + ' onchange="battToggle(this.checked)"> <b>Alert ON on this phone</b></label>' +
