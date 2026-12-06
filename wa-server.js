@@ -28,14 +28,21 @@ module.exports = function makeWhatsApp(o) {
   const udir = uid => path.join(DIR, 'wa_' + String(uid).replace(/[^\w-]/g, '_'));
   const MAX_CHATS = 400, MAX_MSGS = 200, MAX_RAW = 600;
 
-  let lib = null, QR = null;
-  function L() {
-    if (lib) return lib;
-    try { lib = require('@whiskeysockets/baileys'); }
-    catch (e) { fail('WhatsApp support is not installed on the server. Add "@whiskeysockets/baileys", "qrcode" and "pino" to package.json, then redeploy.'); }
+  /* Two copies of the WhatsApp library can be installed: the old one ("@whiskeysockets/baileys" 6.x) and the new one ("baileys" 7.x).
+     WhatsApp changed what it accepts when linking a device, so open2() tries both, in turn, until a QR code appears. */
+  let goodVi = 0;                       // the connect way that worked last (see open2)
+  let lib = null, libAlt = null, curMode = 'legacy', QR = null;
+  function libFor(mode) {
+    if (mode === 'alt') { if (!libAlt) { try { libAlt = require('baileys'); } catch (e) { return null; } } return libAlt; }
+    if (!lib) { try { lib = require('@whiskeysockets/baileys'); } catch (e) { return null; } }
     return lib;
   }
-  function libVer() { try { return require('@whiskeysockets/baileys/package.json').version; } catch (e) { try { return require(path.join(path.dirname(require.resolve('@whiskeysockets/baileys')), '..', 'package.json')).version; } catch (x) { return '?'; } } }
+  function L() {
+    const b = libFor(curMode) || libFor('legacy') || libFor('alt');
+    if (!b) fail('WhatsApp support is not installed on the server. Add "@whiskeysockets/baileys", "qrcode" and "pino" to package.json, then redeploy.');
+    return b;
+  }
+  function libVer() { try { return require((curMode === 'alt' && libFor('alt') ? 'baileys' : '@whiskeysockets/baileys') + '/package.json').version; } catch (e) { try { return require(path.join(path.dirname(require.resolve('@whiskeysockets/baileys')), '..', 'package.json')).version; } catch (x) { return '?'; } } }
   function qrLib() { if (!QR) { try { QR = require('qrcode'); } catch (e) { fail('The "qrcode" package is missing on the server. Add it to package.json and redeploy.'); } } return QR; }
   const quietLog = () => { try { return require('pino')({ level: 'silent' }); } catch (e) { const n = () => {}; const l = { level: 'silent', child: () => l, trace: n, debug: n, info: n, warn: n, error: n, fatal: n }; return l; } };
 
@@ -2072,18 +2079,29 @@ module.exports = function makeWhatsApp(o) {
     }
   }
   async function open2(uid, s, gen) {
+    /* 6 ways to connect, tried in turn when WhatsApp closes the connection before a QR code (code 428 / 405 / timeouts).
+       WhatsApp now refuses the "Mac / Desktop + full history" identity, so the plain Chrome identity goes first; Mac Desktop is the last resort.
+       Once a way works it is remembered (goodVi) for every later reconnect. */
+    const PLAN = [
+      { lib: 'legacy', br: 'ubuntu', ver: true,  hist: false, tag: 'A' },
+      { lib: 'alt',    br: 'ubuntu', ver: true,  hist: false, tag: 'B' },
+      { lib: 'legacy', br: 'ubuntu', ver: false, hist: false, tag: 'C' },
+      { lib: 'alt',    br: 'ubuntu', ver: false, hist: false, tag: 'D' },
+      { lib: 'legacy', br: 'mac',    ver: true,  hist: true,  tag: 'E' },
+      { lib: 'alt',    br: 'mac',    ver: true,  hist: true,  tag: 'F' }
+    ];
+    const vi = (s.vi == null ? goodVi : s.vi) % PLAN.length, P = PLAN[vi];
+    curMode = P.lib === 'alt' && libFor('alt') ? 'alt' : 'legacy';
+    let wasOpen = false;
     const B = L(), makeWASocket = B.default || B.makeWASocket;
     const { useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, Browsers } = B;
     fs.mkdirSync(udir(uid), { recursive: true }); loadStore(uid, s);
     const { state, saveCreds } = await useMultiFileAuthState(udir(uid));
     let version; try { version = (await Promise.race([fetchLatestBaileysVersion(), new Promise((_, no) => setTimeout(() => no(new Error('version timeout')), 8000))])).version; } catch (e) {}
-    /* 3 ways to connect, tried in turn when WhatsApp closes the connection (428 / 405 / timeouts) */
-    const vi = (s.vi || 0) % 3;
-    const browser = vi === 0 ? (Browsers && Browsers.macOS ? Browsers.macOS('Desktop') : ['Mac OS', 'Desktop', '14.4.1'])       // "Desktop" = WhatsApp sends the full chat list + history
-      : vi === 1 ? (Browsers && Browsers.ubuntu ? Browsers.ubuntu('Chrome') : ['Ubuntu', 'Chrome', '22.04.4'])
-      : (Browsers && Browsers.appropriate ? Browsers.appropriate('Chrome') : ['Mac OS', 'Chrome', '14.4.1']);
-    const useVer = vi !== 1 && version;                                                      // variant 1 uses the library's own built-in version
-    const sock = makeWASocket(Object.assign({ auth: state, printQRInTerminal: false, logger: quietLog(), markOnlineOnConnect: false, syncFullHistory: vi === 0, shouldSyncHistoryMessage: () => true, browser,
+    const browser = P.br === 'mac' ? (Browsers && Browsers.macOS ? Browsers.macOS('Desktop') : ['Mac OS', 'Desktop', '14.4.1'])
+      : (Browsers && Browsers.ubuntu ? Browsers.ubuntu('Chrome') : ['Ubuntu', 'Chrome', '22.04.4']);
+    const useVer = P.ver && version;                                                          // false = the library's own built-in WhatsApp version
+    const sock = makeWASocket(Object.assign({ auth: state, printQRInTerminal: false, logger: quietLog(), markOnlineOnConnect: false, syncFullHistory: P.hist, shouldSyncHistoryMessage: () => true, browser,
       connectTimeoutMs: 45000, defaultQueryTimeoutMs: 60000, keepAliveIntervalMs: 25000,
       getMessage: async key => { const m = key && s.sent && s.sent.get(key.id); return m || undefined; } }, useVer ? { version } : {}));      // WhatsApp asks "send this again" when a phone could not open a message: answer it from what we sent
     s.sock = sock;
@@ -2101,7 +2119,7 @@ module.exports = function makeWhatsApp(o) {
       if (connection === 'open') {
         clearTimeout(wd); s.err = ''; scheduleBackup(uid, 8000);
         setTimeout(() => { if (s.gen === gen && s.status === 'open' && s.contacts.size < 8) syncContacts(s); }, 20000);   // few contacts so far -> ask the phone for them
-        s.status = 'open'; s.qr = ''; s.tries = 0;
+        s.status = 'open'; s.qr = ''; s.tries = 0; wasOpen = true; s.vi = vi; goodVi = vi;
         s.openAt = Date.now(); const me = (sock.user || {}); s.name = me.name || me.verifiedName || ''; s.number = numOf(me.id || ''); autoBindOwn(uid, s);
         setTimeout(() => { if (s.gen === gen && s.status === 'open') { resolveLids(s).then(() => saveSoon(uid, s)); } }, 6000);
         /* people who do not have your number saved see your WhatsApp *profile name* — keep it "VCS" (change with env WA_PROFILE_NAME; set it to "-" to leave the name alone) */
@@ -2119,7 +2137,7 @@ module.exports = function makeWhatsApp(o) {
         if (code === DisconnectReason.loggedOut) { s.status = 'idle'; s.wantOn = false; s.chats.clear(); s.msgs.clear(); s.raw.clear(); s.pics.clear(); s.stat.clear(); s.media.clear(); s.name = s.number = ''; s.loaded = false; wipe(uid); forgetBackup(uid); return; }
         s.status = 'idle';
         const why = lastDisconnect && lastDisconnect.error && lastDisconnect.error.message ? String(lastDisconnect.error.message).slice(0, 80) : '';
-        if (code !== DisconnectReason.restartRequired) { s.vi = (s.vi || 0) + 1; s.err = 'WhatsApp closed the connection (code ' + (code || '?') + (why ? ': ' + why : '') + ') · Baileys ' + libVer() + ' · Node ' + process.version + (s.tries >= 2 ? ' · trying another way…' : ''); warn('WhatsApp close', code, why); }
+        if (code !== DisconnectReason.restartRequired) { if (!wasOpen) s.vi = vi + 1; s.err = 'WhatsApp closed the connection (code ' + (code || '?') + (why ? ': ' + why : '') + ') · Baileys ' + libVer() + ' · way ' + P.tag + ' · Node ' + process.version + (s.tries >= 1 ? ' · trying another way…' : ''); warn('WhatsApp close', code, why); }
         if (s.wantOn && s.tries >= 6) { s.wantOn = false; s.err = (s.err || 'Could not get a QR code.') + ' — gave up after 6 tries. Tap “Show QR code” to try again.'; }
         if (s.wantOn && s.tries < 6) { s.tries++; const wait = code === DisconnectReason.restartRequired ? 300 : Math.min(30000, 2500 * s.tries); setTimeout(() => { if (s.wantOn && !s.sock) open(uid).catch(e => warn('WhatsApp reconnect', e && e.message)); }, wait); }
       }

@@ -15,6 +15,7 @@
     "telegram": "^2.26.22",
     "big-integer": "^1.6.52",
     "@whiskeysockets/baileys": "^6.7.9",
+    "baileys": "7.0.0-rc14",
     "qrcode": "^1.5.4",
     "pino": "^9.0.0",
     "ffmpeg-static": "^5.2.0",
