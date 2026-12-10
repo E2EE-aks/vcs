@@ -153,6 +153,9 @@
     '#waRoot .wa-qrwrap{display:flex;flex-direction:column;align-items:center;gap:10px}',
     '#waRoot .wa-qrwrap img,#waRoot .wa-qrph{width:290px;max-width:78vw;aspect-ratio:1;background:#fff;padding:10px;border-radius:12px;border:1px solid var(--line)}',
     '#waRoot .wa-qrph{display:flex;align-items:center;justify-content:center;opacity:.8;text-align:center;padding:20px;color:#444}',
+    '#waRoot .wa-pair{display:flex;flex-direction:column;align-items:center;gap:10px;width:290px;max-width:78vw;text-align:center}',
+    '#waRoot .wa-pair input{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);font-size:18px;text-align:center;letter-spacing:1px;background:var(--card,#fff);color:inherit}',
+    '#waRoot .wa-code{font-size:34px;font-weight:800;letter-spacing:4px;font-family:monospace;padding:14px 18px;border:2px dashed var(--line);border-radius:12px;user-select:all}',
     /* ---- iPhone WhatsApp look ---- */
     '#waRoot{--ios-bg:#fff;--ios-tx:#000;--ios-sub:#6d6d72;--ios-line:#e5e5ea;--ios-pill:rgba(120,120,128,.16);--ios-pill-on:rgba(120,120,128,.30)}',
     'html[data-mode=dark] #waRoot{--ios-bg:#000;--ios-tx:#fff;--ios-sub:#8e8e93;--ios-line:#2c2c2e;--ios-pill:rgba(120,110,140,.38);--ios-pill-on:rgba(20,20,24,.85)}',
@@ -279,15 +282,23 @@
     paintSide(true); paintMain(true);
   }
   function loginHtml(){
-    var st = G.st, qr = st.status === 'qr' && st.qr, working = G.starting || st.status === 'starting' || st.status === 'qr', box;
-    if (qr) box = '<img src="' + esc(st.qr) + '" alt="WhatsApp QR code"><small class="muted">The code refreshes by itself. Keep this page open.</small>';
+    var st = G.st, pm = !!G.pairOn, qr = !pm && st.status === 'qr' && st.qr, working = G.starting || G.pairing || st.status === 'starting' || st.status === 'qr', box;
+    if (pm) box = pairBox();
+    else if (qr) box = '<img src="' + esc(st.qr) + '" alt="WhatsApp QR code"><small class="muted">The code refreshes by itself. Keep this page open.</small>';
     else if (working) box = '<div class="wa-qrph">Getting the QR code…</div>';
     else box = '<div class="wa-qrph"><button class="btn" onclick="waStart()">🟢 Show QR code</button></div>';
-    return '<div class="wa-login" id="waLogin"><div><h2>🟢 Use WhatsApp here</h2><ol><li>Open <b>WhatsApp</b> on your phone</li><li>Android: tap <b>⋮ ▸ Linked devices</b><br>iPhone: <b>Settings ▸ Linked devices</b></li><li>Tap <b>Link a device</b></li><li>Point your phone at this screen to scan the QR code</li></ol>' +
+    return '<div class="wa-login" id="waLogin"><div><h2>🟢 Use WhatsApp here</h2><ol><li>Open <b>WhatsApp</b> on your phone</li><li>Android: tap <b>⋮ ▸ Linked devices</b><br>iPhone: <b>Settings ▸ Linked devices</b></li><li>Tap <b>Link a device</b></li>' + (pm ? '<li>Tap <b>Link with phone number instead</b></li><li>Type the 8-character code shown here</li>' : '<li>Point your phone at this screen to scan the QR code</li>') + '</ol>' +
       (G.err ? '<p style="color:var(--bad);margin-top:12px">' + esc(G.err) + '</p>' : '') +
       '<div class="actions" style="margin-top:14px;flex-wrap:wrap"><button class="btn soft sm" onclick="waTools(\'status\')">📡 Services status</button> <button class="btn soft sm" onclick="waTools(\'apk\')">📱 Generate APK</button> <button class="btn soft sm" onclick="waTools(\'work\')">🛠️ Work record</button></div>' +
       '<p class="muted" style="margin-top:16px;font-size:13px;line-height:1.6">🔒 It is your own account — nobody else sees your chats. Nothing is copied into the Google Sheet. Your chats, contacts and recent messages appear here right after you scan.</p>' +
-      (working ? '<div class="actions" style="margin-top:10px"><button class="btn ghost sm" onclick="waRetry()">↻ New QR</button> <button class="btn ghost sm" onclick="waCancel()">Cancel</button></div>' : '') + '</div><div class="wa-qrwrap">' + box + '</div></div>';
+      (working ? '<div class="actions" style="margin-top:10px"><button class="btn ghost sm" onclick="waRetry()">↻ New QR</button> <button class="btn ghost sm" onclick="waCancel()">Cancel</button></div>' : '') + '</div><div class="wa-qrwrap">' + box + '<button class="btn ghost sm" onclick="waPairToggle(' + (pm ? 'false' : 'true') + ')">' + (pm ? '📷 Use QR code instead' : '🔢 Link with phone number instead') + '</button></div></div>';
+  }
+  function pairBox(){
+    var code = (G.st && G.st.pairCode) || G.pairCode || '';
+    if (code){ var c = String(code).toUpperCase(); if (c.length === 8) c = c.slice(0, 4) + '-' + c.slice(4);
+      return '<div class="wa-pair"><small class="muted">Apne phone me ye code daalo</small><div class="wa-code">' + esc(c) + '</div><small class="muted">Code thodi der me expire ho jata hai. Ye page khula rakho.</small></div>'; }
+    if (G.pairing) return '<div class="wa-qrph">Getting the code…</div>';
+    return '<div class="wa-pair"><small class="muted">Country code ke saath apna WhatsApp number likho (jaise 919876543210)</small><input id="waPhone" type="tel" inputmode="numeric" placeholder="919876543210" value="' + esc(G.phone || '') + '" oninput="waPhoneIn(this.value)"><button class="btn" onclick="waPair()">🔢 Get code</button></div>';
   }
   function shellHtml(){
     return '<div class="wa-app' + (G.open ? ' open' : '') + '" id="waApp"><div class="wa-side">' +
@@ -484,7 +495,22 @@
       if (r.status === 'idle'){ G.starting = false; G.err = r.error || 'The QR code could not be loaded. Tap “Show QR code” to try again.'; } draw(); }
     catch(e){ G.starting = false; if (e.code === 'AUTH' || e.code === 'PAYDUE') return handleErr(e); G.err = e.message || 'Could not start'; draw(); }
   };
-  window.waCancel = async function(){ try { await quiet('waLogout'); } catch(e){} G.starting = false; G.st = { configured:true, connected:false, status:'idle' }; draw(); };
+  window.waPhoneIn = function(x){ G.phone = x; };
+  window.waPairToggle = async function(on){
+    G.err = ''; G.pairCode = ''; G.pairing = false;
+    if (on){ G.pairOn = true; draw(); return; }
+    G.pairOn = false; try { await quiet('waLogout'); } catch(e){} G.st = { configured:true, connected:false, status:'idle' }; waStart();
+  };
+  window.waPair = async function(){
+    var ph = String(G.phone || '').replace(/\D/g, '');
+    if (ph.length < 8){ G.err = 'Country code ke saath poora number likho.'; draw(); return; }
+    G.err = ''; G.pairing = true; G.pairCode = ''; draw();
+    try { var r = await quiet('waPair', { phone: ph }); G.pairing = false; G.pairCode = r.code || '';
+      G.st = Object.assign({}, G.st, { status: r.status, connected: r.status === 'open', qr: '', pairCode: r.code || '' });
+      if (!r.code && r.status !== 'open') G.err = r.error || 'Code nahi mila. Dobara try karo.'; draw(); }
+    catch(e){ G.pairing = false; if (e.code === 'AUTH' || e.code === 'PAYDUE') return handleErr(e); G.err = e.message || 'Could not get the code'; draw(); }
+  };
+  window.waCancel = async function(){ try { await quiet('waLogout'); } catch(e){} G.starting = false; G.pairing = false; G.pairCode = ''; G.st = { configured:true, connected:false, status:'idle' }; draw(); };
   window.waRetry = async function(){ try { await quiet('waLogout'); } catch(e){} G.st = { configured:true, connected:false, status:'idle' }; waStart(); };
   window.waRelink = async function(){
     if (!await confirmBox('Re-link WhatsApp?', 'This logs this device out and shows a new QR code. Scan it again and WhatsApp sends your old chats and messages. Nothing is deleted from your phone.', 'Re-link', false)) return;

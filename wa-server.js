@@ -48,7 +48,7 @@ module.exports = function makeWhatsApp(o) {
 
   /* per user: sock, status (idle|starting|qr|open), qr, name, number, chats Map, msgs Map, raw Map (media only, in memory) */
   const users = new Map();
-  const st = uid => { let s = users.get(uid); if (!s) { s = { uid, sock: null, status: 'idle', qr: '', name: '', number: '', chats: new Map(), msgs: new Map(), raw: new Map(), wantOn: false, tries: 0, lastSend: 0, gen: 0, saveT: null, loaded: false, pics: new Map(), media: new Map(), err: '', vi: 0, contacts: new Map(), blueMap: new Map(), hideAll: true, lid: new Map(), stat: new Map(), hist: { chats: 0, msgs: 0 } }; users.set(uid, s); } return s; };
+  const st = uid => { let s = users.get(uid); if (!s) { s = { uid, sock: null, status: 'idle', qr: '', name: '', number: '', chats: new Map(), msgs: new Map(), raw: new Map(), wantOn: false, pairPhone: '', pairCode: '', pairAsked: false, tries: 0, lastSend: 0, gen: 0, saveT: null, loaded: false, pics: new Map(), media: new Map(), err: '', vi: 0, contacts: new Map(), blueMap: new Map(), hideAll: true, lid: new Map(), stat: new Map(), hist: { chats: 0, msgs: 0 } }; users.set(uid, s); } return s; };
   const hasSaved = uid => { try { const c = JSON.parse(fs.readFileSync(path.join(udir(uid), 'creds.json'), 'utf8')); return !!(c && c.me); } catch (e) { return false; } };   // only a really linked login counts (half-finished QR logins are ignored)
   const wipe = uid => { try { fs.rmSync(udir(uid), { recursive: true, force: true }); } catch (e) {} };
 
@@ -2138,7 +2138,13 @@ module.exports = function makeWhatsApp(o) {
       if (s.gen !== gen) return;
       const { connection, lastDisconnect, qr } = u;
       if (qr) { try { s.qr = await qrLib().toDataURL(qr, { margin: 1, width: 320 }); s.status = 'qr'; s.err = ''; clearTimeout(wd); } catch (e) { warn('WhatsApp QR error', e && e.message); s.err = 'Could not draw the QR code: ' + String((e && e.message) || e).slice(0, 100); } }
+      if (qr && s.pairPhone && !s.pairAsked && !(sock.authState && sock.authState.creds && sock.authState.creds.registered)) {   // "link with phone number" -> 8-letter code instead of scanning the QR
+        s.pairAsked = true;
+        try { const raw = await sock.requestPairingCode(s.pairPhone); if (s.gen === gen) { s.pairCode = String(raw || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase(); s.status = 'qr'; s.err = ''; clearTimeout(wd); } }
+        catch (e) { s.pairAsked = false; warn('WhatsApp pairing code', e && e.message); if (s.gen === gen) s.err = 'Could not get the code: ' + String((e && e.message) || e).slice(0, 100); }
+      }
       if (connection === 'open') {
+        s.pairCode = ''; s.pairPhone = ''; s.pairAsked = false;
         clearTimeout(wd); s.err = ''; scheduleBackup(uid, 8000);
         setTimeout(() => { if (s.gen === gen && s.status === 'open' && s.contacts.size < 8) syncContacts(s); }, 20000);   // few contacts so far -> ask the phone for them
         s.status = 'open'; s.qr = ''; s.tries = 0; wasOpen = true; s.vi = vi; goodVi = vi;
@@ -2154,7 +2160,7 @@ module.exports = function makeWhatsApp(o) {
       }
       if (connection === 'close') {
         clearTimeout(wd);
-        s.sock = null; s.qr = '';
+        s.sock = null; s.qr = ''; s.pairCode = ''; s.pairAsked = false;
         const code = lastDisconnect && lastDisconnect.error && lastDisconnect.error.output && lastDisconnect.error.output.statusCode;
         if (code === DisconnectReason.loggedOut) { s.status = 'idle'; s.wantOn = false; s.chats.clear(); s.msgs.clear(); s.raw.clear(); s.pics.clear(); s.stat.clear(); s.media.clear(); s.name = s.number = ''; s.loaded = false; wipe(uid); forgetBackup(uid); return; }
         s.status = 'idle';
@@ -2222,6 +2228,7 @@ module.exports = function makeWhatsApp(o) {
   }
   async function stop(uid, logout) {
     const s = st(uid); s.wantOn = false; s.gen++;
+    s.pairPhone = ''; s.pairCode = ''; s.pairAsked = false;
     const sock = s.sock; s.sock = null; s.qr = ''; s.status = 'idle';
     if (sock) { try { if (logout) await sock.logout(); else sock.end(undefined); } catch (e) { try { sock.end(undefined); } catch (x) {} } }
     if (logout) { s.chats.clear(); s.msgs.clear(); s.raw.clear(); s.pics.clear(); s.stat.clear(); s.media.clear(); s.name = s.number = ''; s.loaded = false; if (s.saveT) { clearTimeout(s.saveT); s.saveT = null; } wipe(uid); await forgetBackup(uid); }
@@ -2258,7 +2265,7 @@ module.exports = function makeWhatsApp(o) {
       try { L(); } catch (e) { return { ok: true, configured: false, error: e.message }; }
       if (s.status === 'idle' && !s.sock && !hasSaved(uid)) await restore(uid);               // fresh deploy: bring the saved login back
       if (s.status === 'idle' && !s.sock && hasSaved(uid) && s.tries < 6) { open(uid).catch(e => warn('WhatsApp resume', e && e.message)); }
-      return { ok: true, configured: true, status: s.status, qr: s.status === 'qr' ? s.qr : '', connected: s.status === 'open', name: s.name, number: s.number, error: s.status === 'idle' && !s.wantOn ? s.err : '' };
+      return { ok: true, configured: true, status: s.status, qr: s.status === 'qr' && !s.pairPhone ? s.qr : '', pairCode: s.status === 'qr' ? s.pairCode : '', connected: s.status === 'open', name: s.name, number: s.number, error: s.status === 'idle' && !s.wantOn ? s.err : '' };
     }
     if (a === 'waStart') {
       L(); qrLib();
@@ -2267,6 +2274,19 @@ module.exports = function makeWhatsApp(o) {
       if (!s.sock && s.status !== 'starting') { if (!hasSaved(uid)) await restore(uid); if (!hasSaved(uid)) wipe(uid); await open(uid); }   // a half-finished old login is thrown away so a fresh QR appears
       const t0 = Date.now(); while (Date.now() - t0 < 9000 && (s.status === 'starting' || (s.status === 'idle' && s.wantOn))) await new Promise(r => setTimeout(r, 250));   // wait for the first QR
       return { ok: true, status: s.status, qr: s.status === 'qr' ? s.qr : '', error: s.status === 'idle' && !s.wantOn ? s.err : '' };
+    }
+    if (a === 'waPair') {                                                   // login with a phone number + 8-letter code (WhatsApp ▸ Linked devices ▸ Link with phone number instead)
+      L(); qrLib();
+      if (s.status === 'open') return { ok: true, status: 'open' };
+      const ph = String(req.phone || '').replace(/\D/g, '');
+      if (ph.length < 8 || ph.length > 15) fail('Phone number sahi nahi hai. Country code ke saath likho, jaise 919876543210.');
+      await stop(uid, false);                                               // fresh socket, so the code is for this number
+      s.pairPhone = ph; s.pairCode = ''; s.pairAsked = false;
+      s.tries = 0; s.err = ''; s.trail = [];
+      if (!hasSaved(uid)) await restore(uid); if (!hasSaved(uid)) wipe(uid);
+      await open(uid);
+      const t0 = Date.now(); while (Date.now() - t0 < 20000 && !s.pairCode && (s.status === 'starting' || s.status === 'qr' || (s.status === 'idle' && s.wantOn))) await new Promise(r => setTimeout(r, 250));
+      return { ok: true, status: s.status, code: s.pairCode, error: !s.pairCode && s.status !== 'open' ? (s.err || 'Code nahi mila. Dobara try karo.') : '' };
     }
     if (a === 'waLogout') { await stop(uid, true); return { ok: true }; }
     if (a === 'licWaGet') {
