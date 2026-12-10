@@ -273,11 +273,12 @@
   }
 
   /* ---------- drawing ---------- */
-  function draw(){
+  function draw(force){
     var r = root(); if (!r) return; var st = G.st;
     if (!st){ r.innerHTML = '<div class="card"><div class="empty-state">Loading…</div></div>'; return; }
     if (st.configured === false){ r.innerHTML = '<div class="card"><h3>🟢 WhatsApp is not set up yet</h3><p class="muted">' + esc(st.error || 'The server needs the WhatsApp package.') + '</p><p class="muted">Make sure package.json lists <b>@whiskeysockets/baileys</b>, <b>qrcode</b> and <b>pino</b>, then redeploy the server.</p></div>'; return; }
-    if (!st.connected){ var lh = loginHtml(); if (G.loginSig !== lh || !$('#waLogin')){ G.loginSig = lh; r.innerHTML = lh; } return; }
+    if (!st.connected){ if (!force && G.pairOn && !G.pairing && !G.pairCode && !(st && st.pairCode) && $('#waPhone')) return;   /* never rebuild the page while the number is being typed */
+      var lh = loginHtml(); if (G.loginSig !== lh || !$('#waLogin')){ G.loginSig = lh; r.innerHTML = lh; } return; }
     G.loginSig = ''; if (!$('#waApp')) r.innerHTML = shellHtml();
     paintSide(true); paintMain(true);
   }
@@ -498,17 +499,17 @@
   window.waPhoneIn = function(x){ G.phone = x; };
   window.waPairToggle = async function(on){
     G.err = ''; G.pairCode = ''; G.pairing = false;
-    if (on){ G.pairOn = true; draw(); return; }
+    if (on){ G.pairOn = true; draw(true); var e = $('#waPhone'); if (e && e.scrollIntoView) e.scrollIntoView({ block:'center' }); return; }
     G.pairOn = false; try { await quiet('waLogout'); } catch(e){} G.st = { configured:true, connected:false, status:'idle' }; waStart();
   };
   window.waPair = async function(){
     var ph = String(G.phone || '').replace(/\D/g, '');
-    if (ph.length < 8){ G.err = 'Country code ke saath poora number likho.'; draw(); return; }
-    G.err = ''; G.pairing = true; G.pairCode = ''; draw();
+    if (ph.length < 8){ G.err = 'Country code ke saath poora number likho.'; draw(true); return; }
+    G.err = ''; G.pairing = true; G.pairCode = ''; draw(true);
     try { var r = await quiet('waPair', { phone: ph }); G.pairing = false; G.pairCode = r.code || '';
       G.st = Object.assign({}, G.st, { status: r.status, connected: r.status === 'open', qr: '', pairCode: r.code || '' });
-      if (!r.code && r.status !== 'open') G.err = r.error || 'Code nahi mila. Dobara try karo.'; draw(); }
-    catch(e){ G.pairing = false; if (e.code === 'AUTH' || e.code === 'PAYDUE') return handleErr(e); G.err = e.message || 'Could not get the code'; draw(); }
+      if (!r.code && r.status !== 'open') G.err = r.error || 'Code nahi mila. Dobara try karo.'; draw(true); }
+    catch(e){ G.pairing = false; if (e.code === 'AUTH' || e.code === 'PAYDUE') return handleErr(e); G.err = e.message || 'Could not get the code'; draw(true); }
   };
   window.waCancel = async function(){ try { await quiet('waLogout'); } catch(e){} G.starting = false; G.pairing = false; G.pairCode = ''; G.st = { configured:true, connected:false, status:'idle' }; draw(); };
   window.waRetry = async function(){ try { await quiet('waLogout'); } catch(e){} G.st = { configured:true, connected:false, status:'idle' }; waStart(); };
