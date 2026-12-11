@@ -58,13 +58,36 @@ function callServer(body){
         .apiCall(JSON.stringify(body));
     });
   }
+  return wakeApi().then(() => fetchServer(body, false));
+}
+/* The free Render server falls asleep when idle. While it wakes up (30-60 s) the browser only sees "failed to fetch", so before a request we ping it
+   until it answers; if it was asleep, the request was never processed, so it is safe to send it again once it is up. */
+let API_UP = false;
+function wakeApi(){                                              // -> Promise<true> when we had to wait for the server, <false> when it was already awake
+  if (API_UP) return Promise.resolve(false);
+  return new Promise(res => {
+    let n = 0, waited = false;
+    const t = () => fetch(API_URL + '/?w=' + Date.now(), { cache:'no-store' })
+      .then(r => { if (!r.ok) throw new Error('down'); API_UP = true; res(waited); })
+      .catch(() => { if (!waited){ waited = true; try { toast('⏳ Server jag raha hai… 30-60 second lag sakte hain'); } catch {} } if (++n >= 24){ res(waited); return; } setTimeout(t, 3000); });
+    t();
+  });
+}
+setInterval(() => { if (API_UP && !document.hidden) fetch(API_URL + '/?k=' + Date.now(), { cache:'no-store' }).then(r => { if (!r.ok) API_UP = false; }).catch(() => { API_UP = false; }); }, 8 * 60 * 1000);   // keeps the server awake while the app is open
+function fetchServer(body, retried){
   const rid = liveCliStart(body.action); body._rid = rid; let http = 0; const payload = JSON.stringify(body);      // _rid lets the VCS Processing card match browser and server
   return fetch(API_URL, {
     method:'POST',
     headers:{'Content-Type':'text/plain;charset=utf-8'},   // avoids CORS pre-flight
     body: payload
   }).then(r => { http = r.status; return r.json(); }).then(j => { liveCliEnd(rid, true, { http }); return j; })
-    .catch(e => { liveCliEnd(rid, false, { http, kind:(e && e.name === 'SyntaxError') ? 'parse' : 'net', err:(e && e.message) || 'failed' }); throw new Error(payload.length > 1500000 ? 'The upload did not reach the server (' + (payload.length / 1048576).toFixed(1) + ' MB). The connection dropped or the server refused the size — check your internet and try again.' : 'Cannot reach the server. Check the Apps Script deployment (Anyone can access).'); });
+    .catch(e => {
+      liveCliEnd(rid, false, { http, kind:(e && e.name === 'SyntaxError') ? 'parse' : 'net', err:(e && e.message) || 'failed' });
+      const fail = () => new Error(payload.length > 1500000 ? 'The upload did not reach the server (' + (payload.length / 1048576).toFixed(1) + ' MB). The connection dropped or the server refused the size — check your internet and try again.' : 'Cannot reach the server. Check the Apps Script deployment (Anyone can access).');
+      if (retried || http || (e && e.name === 'SyntaxError')) throw fail();
+      API_UP = false;                                              // the connection failed: if the server turns out to be asleep, send the request again once it is up
+      return wakeApi().then(waited => { if (waited && API_UP) return fetchServer(body, true); throw fail(); });
+    });
 }
 async function api(action, payload = {}){
   busy(true);
