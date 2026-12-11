@@ -160,7 +160,7 @@ function fail_(msg, code) {
 }
 
 var WRITE_ACTIONS = {
-  historyRestore: 1, saveLoginCfg: 1, saveDnsGate: 1, evSaveTasks: 1, evMark: 1, recSave: 1, catSave: 1,
+  historyRestore: 1, saveLoginCfg: 1, saveDnsGate: 1, evSaveTasks: 1, evMark: 1, recSave: 1, catSave: 1, catPicSave: 1,
   setup: 1, setAttendance: 1, geoMark: 1, geoPlaceSave: 1, geoPlaceDel: 1, saveSettings: 1, saveStatuses: 1, changeCredentials: 1,
   addExpense: 1, updateExpense: 1, deleteExpense: 1,
   saveLgAccount: 1, deleteLgAccount: 1, addLgEntry: 1, updateLgEntry: 1, deleteLgEntry: 1,
@@ -309,6 +309,9 @@ function route_(req) {
       case 'recSave':           out = recSave_(req); break;
       case 'catGet':            out = catGet_(req); break;
       case 'catSave':           out = catSave_(req); break;
+      case 'catPicSave':        out = catPicSave_(req); break;
+      case 'catPicThumbs':      out = catPicThumbs_(req); break;
+      case 'catPicGet':         out = catPicGet_(req); break;
       case 'getTheme':          out = { ok: true, theme: String(PropertiesService.getScriptProperties().getProperty('GLOBAL_THEME') || '') }; break;
       case 'saveStatuses':      out = saveStatuses_(req); break;
       case 'addStatus':         out = addStatus_(req); break;
@@ -1744,6 +1747,32 @@ function catSave_(req) {
   var P = PropertiesService.getScriptProperties();
   for (var i = 1; i <= 5; i++) P.setProperty('CAT_' + CTX.uid + (i === 1 ? '' : '_' + i), j.slice((i - 1) * SZ, i * SZ));
   return { ok: true };
+}
+
+// Catalog product photos: thumbnail in CATT_<uid>_<entryId>, the bigger picture in CATF_<uid>_<entryId>_1..4 (same sizes as the Work / LIC pictures).
+function catPid_(req) { var id = String(req.id || ''); if (!/^[A-Za-z0-9]{1,60}$/.test(id)) fail_('Invalid entry.'); return id; }
+function catPicSave_(req) {
+  if (CTX.viewing) fail_('Not allowed.', 'PERM');
+  var id = catPid_(req), P = PropertiesService.getScriptProperties(), base = CTX.uid + '_' + id, i;
+  if (req.picClear === true || req.picClear === 'true') {
+    P.setProperty('CATT_' + base, '');
+    for (i = 1; i <= PIC_CHUNKS; i++) P.setProperty('CATF_' + base + '_' + i, '');
+    return { ok: true };
+  }
+  var pin = picIn_(req); if (!pin) fail_('No picture received.');
+  P.setProperty('CATT_' + base, pin.thumb);
+  for (i = 0; i < PIC_CHUNKS; i++) P.setProperty('CATF_' + base + '_' + (i + 1), pin.full.slice(i * PIC_FULL_MAX, (i + 1) * PIC_FULL_MAX));
+  return { ok: true };
+}
+function catPicThumbs_(req) {
+  var all = PropertiesService.getScriptProperties().getProperties(), pre = 'CATT_' + CTX.uid + '_', out = {};
+  for (var k in all) if (k.indexOf(pre) === 0 && all[k]) out[k.slice(pre.length)] = all[k];
+  return { ok: true, thumbs: out };
+}
+function catPicGet_(req) {
+  var id = catPid_(req), P = PropertiesService.getScriptProperties(), full = '';
+  for (var i = 1; i <= PIC_CHUNKS; i++) full += String(P.getProperty('CATF_' + CTX.uid + '_' + id + '_' + i) || '');
+  return { ok: true, pic: full };
 }
 
 // Each user's own placement of menu options (Bar / More / Profile / Left / Right) - private to that user, same after every login.
