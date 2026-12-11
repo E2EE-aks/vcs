@@ -9,7 +9,7 @@
   /* ---------- the groups (edit here to change the menu) ---------- */
   var GROUPS = [
     { id: 'today', lb: 'Aaj',   ic: 'sun',    items: [['dashboard', 'Dashboard'], ['panel', 'Panel'], ['everyday', 'Everyday Task'], ['timetable', 'Time Table'], ['attendance', 'Attendance'], ['records', 'Records']] },
-    { id: 'work',  lb: 'Kaam',  ic: 'case',   items: [['work', 'Work'], ['vcs', 'VCS Complaint'], ['rack', 'Rack Mapping']] },
+    { id: 'work',  lb: 'Kaam',  ic: 'case',   items: [['work', 'Work'], ['catalog', 'Catalog'], ['vcs', 'VCS Complaint'], ['rack', 'Rack Mapping']] },
     { id: 'money', lb: 'Paisa', ic: 'wallet', items: [['expenses', 'Expenses'], ['lic', 'LIC'], ['pay', 'Plans & Payments']] },
     { id: 'talk',  lb: 'Baat',  ic: 'chat',   items: [['chat', 'Chat'], ['mail', 'Mail'], ['whatsapp', 'WhatsApp'], ['stocks', 'Stocks'], ['aitab', 'AI'], ['telegram', 'Telegram']] },
     { id: 'vault', lb: 'Vault', ic: 'lock',   items: [['passwords', 'Passwords'], ['links', 'Links'], ['websites', 'Websites']] },
