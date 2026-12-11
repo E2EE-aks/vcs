@@ -1,4 +1,4 @@
-/* KS · Catalog tab — product catalog: INS number + options (Pic / Inner / Box / Carton … aur Photo) — With Scheme / Without Scheme alag-alag.
+/* KS · Catalog tab — product catalog: INS number + options (Pic / Inner / Box / Carton … aur Photo). Ek hi entry me With Scheme aur Without Scheme dono ki quantity (photo dono ki same).
    ⚙️ Settings me naya option add karo: 🔢 Number (quantity box) ya 📷 Photo (photo lagane ka option). Rename / delete / order bhi wahin se.
    Filter: Sab / With Scheme / Without Scheme + INS number search.  Export: PDF aur Excel (jo filter laga ho wahi export hota hai).
    Data: Code.gs ke actions catGet / catSave / catPicSave / catPicThumbs / catPicGet — har user ka apna data.  app.js me koi badlav nahi. */
@@ -20,6 +20,19 @@
   function isPic(f){ return f && f.t === 'pic'; }
   function picFields(){ return D.fields.filter(isPic); }
   function pk(x, f){ return f.id === 'photo' ? x.id : x.id + 'x' + f.id; }                   // server key of one photo ('photo' = the first, default option)
+  function hasQ(o){ return !!o && Object.keys(o).length > 0; }
+  function mergeOld(a){                                   // older entries were one per scheme -> one entry per INS number with both quantity sets
+    var by = {}, out = [];
+    a.forEach(function(x){
+      if (!x.scheme){ x.qw = x.qw || {}; x.qn = x.qn || {}; delete x.q; out.push(x); return; }
+      var k = String(x.ins).trim().toLowerCase(), g = by[k];
+      if (!g){ g = by[k] = { id:x.id, c:x.c, u:x.u, ins:x.ins, qw:{}, qn:{}, pics:x.pics || {}, note:'' }; out.push(g); }
+      else if (!hasPics(g) && hasPics(x)){ g.id = x.id; g.pics = x.pics; }
+      var o = x.scheme === 'with' ? g.qw : g.qn; Object.keys(x.q || {}).forEach(function(f){ o[f] = x.q[f]; });
+      if (x.note && g.note.indexOf(x.note) < 0) g.note += (g.note ? ' / ' : '') + x.note;
+    });
+    return out;
+  }
   function hasPics(x){ return !!(x.pics && Object.keys(x.pics).some(function(k){ return x.pics[k]; })); }
 
   /* ---------- server ---------- */
@@ -34,8 +47,9 @@
       var o = {}; try { o = JSON.parse(r.data || '{}') || {}; } catch(e){ o = {}; }
       D.items = Array.isArray(o.items) ? o.items : [];
       D.fields = Array.isArray(o.fields) && o.fields.length ? o.fields.filter(function(x){ return x && x.id && x.name; }).map(function(f){ return { id:f.id, name:f.name, t:f.t === 'pic' ? 'pic' : 'num' }; }) : DEF();
-      if (o.v !== 2 && !D.fields.some(isPic) && o.photo !== false) D.fields.unshift({ id:'photo', name:'Product Photo', t:'pic' });   // saved by the first version: add the default photo option once
+      if (!(o.v >= 2) && !D.fields.some(isPic) && o.photo !== false) D.fields.unshift({ id:'photo', name:'Product Photo', t:'pic' });   // saved by the first version: add the default photo option once
       D.items.forEach(function(x){ if (x.pic && !x.pics){ x.pics = { photo:1 }; } delete x.pic; });   // older entries: one photo -> the default photo option
+      D.items = mergeOld(D.items);
       D.loaded = true; D.user = uk;
     }).catch(function(e){ D.err = (e && e.message) || 'Load nahi ho paya'; }).then(function(){ D.loading = false; draw(); }).then(loadThumbs);
   }
@@ -48,7 +62,7 @@
     api('catPicGet', { id:key }).then(function(r){ if (r.pic){ D.full[key] = r.pic; picShow(r.pic); } else say('Photo nahi mili.', true); }).catch(function(e){ try { handleErr(e); } catch(z){} });
   }
   function save(){
-    var j = JSON.stringify({ v:2, items:D.items, fields:D.fields });
+    var j = JSON.stringify({ v:3, items:D.items, fields:D.fields });
     if (j.length > 220000) return Promise.reject(new Error('Catalog bahut bada ho gaya (limit ~1500 entries). Purani entries delete karo.'));
     return api('catSave', { data:j });
   }
@@ -85,6 +99,10 @@
     '.ct-pic{text-align:center;font-size:calc(11.5px*var(--fs));color:var(--muted);font-weight:700}',
     '.ct-th{width:64px;height:64px;object-fit:cover;border-radius:10px;border:1px solid var(--line);cursor:pointer;background:#fff;display:block;margin:0 auto 3px}',
     '.ct-th.none{display:flex;align-items:center;justify-content:center;background:var(--soft2);color:var(--muted);font-size:22px;cursor:default}',
+    '.ct-set{margin-top:10px}',
+    '.ct-sh{font-weight:800;font-size:calc(12.5px*var(--fs));color:var(--muted)}',
+    '.ct-set.with .ct-sh{color:var(--good)}.ct-set.without .ct-sh{color:var(--warn,#d97706)}',
+    '.ct-set .ct-qty{margin-top:6px}',
     '.ct-note{margin-top:6px;color:var(--muted);font-size:calc(13px*var(--fs))}',
     '.ct-t{display:flex;gap:6px;flex:none}',
     '.ct-ib{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;width:34px;height:34px;cursor:pointer;font-size:15px}',
@@ -102,29 +120,34 @@
   function list(){
     var q = D.q.trim().toLowerCase();
     return D.items.filter(function(x){
-      return (D.f === 'all' || x.scheme === D.f) && (!q || String(x.ins).toLowerCase().indexOf(q) >= 0 || String(x.note || '').toLowerCase().indexOf(q) >= 0);
+      return (D.f === 'all' || (D.f === 'with' ? hasQ(x.qw) : hasQ(x.qn))) && (!q || String(x.ins).toLowerCase().indexOf(q) >= 0 || String(x.note || '').toLowerCase().indexOf(q) >= 0);
     }).sort(function(a, b){
-      var A = String(a.ins).toLowerCase(), B = String(b.ins).toLowerCase();
-      if (A !== B){ var na = parseFloat(A), nb = parseFloat(B); if (isFinite(na) && isFinite(nb) && na !== nb) return na - nb; return A < B ? -1 : 1; }
-      return a.scheme === b.scheme ? 0 : a.scheme === 'with' ? -1 : 1;
+      var A = String(a.ins).toLowerCase(), B = String(b.ins).toLowerCase(); if (A === B) return 0;
+      var na = parseFloat(A), nb = parseFloat(B); if (isFinite(na) && isFinite(nb) && na !== nb) return na - nb; return A < B ? -1 : 1;
     });
   }
   function fLabel(){ return D.f === 'all' ? 'All entries' : SC[D.f]; }
 
   /* ---------- the tab ---------- */
+  function qblock(x, set){
+    var o = (set === 'with' ? x.qw : x.qn) || {};
+    return '<div class="ct-set ' + set + '"><div class="ct-sh">' + (set === 'with' ? '🎁 With Scheme' : 'Without Scheme') + '</div><div class="ct-qty">' +
+      D.fields.filter(function(f){ return !isPic(f); }).map(function(f){ return '<div class="ct-q"><small>' + esc(f.name) + '</small><b>' + fmt(o[f.id] === undefined ? '' : o[f.id]) + '</b></div>'; }).join('') + '</div></div>';
+  }
   function row(x){
-    var qty = D.fields.filter(function(f){ return !isPic(f); }).map(function(f){ var v = x.q && x.q[f.id]; return '<div class="ct-q"><small>' + esc(f.name) + '</small><b>' + fmt(v === undefined ? '' : v) + '</b></div>'; }).join('');
+    var hasNum = D.fields.some(function(f){ return !isPic(f); });
     var pics = picFields().filter(function(f){ return x.pics && x.pics[f.id]; }).map(function(f){
       var k = pk(x, f), t = D.thumbs[k];
       return '<div class="ct-pic">' + (t ? '<img class="ct-th" data-p="' + esc(k) + '" src="' + esc(t) + '" alt="">' : '<div class="ct-th none">📷</div>') + esc(f.name) + '</div>';
     }).join('');
-    return '<div class="ct-row"><div class="ct-top"><div class="ct-ins">' + esc(x.ins) + '<span class="ct-badge ' + (x.scheme === 'with' ? 'w' : 'o') + '">' + SC[x.scheme] + '</span></div>' +
+    var sets = !hasNum ? '' : (D.f === 'with' ? qblock(x, 'with') : D.f === 'without' ? qblock(x, 'without') : qblock(x, 'with') + qblock(x, 'without'));
+    return '<div class="ct-row"><div class="ct-top"><div class="ct-ins">' + esc(x.ins) + '</div>' +
       '<div class="ct-t"><button type="button" class="ct-ib" data-e="' + esc(x.id) + '" aria-label="Edit" title="Edit">✏️</button><button type="button" class="ct-ib" data-x="' + esc(x.id) + '" aria-label="Delete" title="Delete">🗑️</button></div></div>' +
-      (pics ? '<div class="ct-pics">' + pics + '</div>' : '') + (qty ? '<div class="ct-qty">' + qty + '</div>' : '') + (x.note ? '<div class="ct-note">📝 ' + esc(x.note) + '</div>' : '') + '</div>';
+      (pics ? '<div class="ct-pics">' + pics + '</div>' : '') + sets + (x.note ? '<div class="ct-note">📝 ' + esc(x.note) + '</div>' : '') + '</div>';
   }
   function draw(){
     var root = $('#catRoot'); if (!root) return;
-    var L = list(), nw = D.items.filter(function(x){ return x.scheme === 'with'; }).length, no = D.items.length - nw;
+    var L = list(), nw = D.items.filter(function(x){ return hasQ(x.qw); }).length, no = D.items.filter(function(x){ return hasQ(x.qn); }).length;
     var keepQ = $('#catQ', root), hadFocus = keepQ && document.activeElement === keepQ, pos = hadFocus ? keepQ.selectionStart : 0;
     var head = '<div class="card" style="margin-bottom:16px"><div class="ct-head"><div><h3>📒 Catalog</h3><div class="muted" style="font-size:calc(13px*var(--fs))">INS number, photo, Pic / Inner / Box / Carton — with & without scheme</div></div>' +
       '<div class="ct-btns"><button type="button" class="btn soft sm" id="catXl">⬇ Excel</button><button type="button" class="btn soft sm" id="catPdf">⬇ PDF</button>' +
@@ -160,19 +183,20 @@
     var x = id ? find(id) : null; if (id && !x) return;
     if (!x && D.items.length >= 1500) return say('Bahut zyada entries ho gayi (max 1500).', true);
     D.msg = '';
-    var sch = x ? x.scheme : (D.f === 'without' ? 'without' : 'with'), PH = {};            // PH[fieldId] = undefined (no change) | 'clear' | { full, thumb }
+    var PH = {};            // PH[fieldId] = undefined (no change) | 'clear' | { full, thumb }
     var photos = picFields().map(function(f){
       return '<div class="field"><label>📷 ' + esc(f.name) + '</label><div class="ct-ph"><img class="ct-th" data-pv="' + esc(f.id) + '" style="display:none" alt=""><div class="ct-phb"><button type="button" class="btn soft sm" data-pick="' + esc(f.id) + '">📷 Photo lo / chuno</button><button type="button" class="btn ghost sm" data-rm="' + esc(f.id) + '" style="display:none">Hatao</button></div></div></div>';
     }).join('') + (picFields().length ? '<input type="file" id="catFile" accept="image/*" style="display:none">' : '');
-    var inputs = D.fields.filter(function(f){ return !isPic(f); }).map(function(f){
-      var v = x && x.q && x.q[f.id] !== undefined ? x.q[f.id] : '';
-      return '<div class="field"><label>' + esc(f.name) + '</label><input class="input" type="number" inputmode="decimal" min="0" step="any" data-q="' + esc(f.id) + '" placeholder="0" value="' + esc(v) + '"></div>';
-    }).join('');
+    var numF = D.fields.filter(function(f){ return !isPic(f); });
+    function grid(set){
+      var o = x ? (set === 'with' ? x.qw : x.qn) || {} : {}, at = set === 'with' ? 'qw' : 'qn';
+      return numF.map(function(f){ return '<div class="field"><label>' + esc(f.name) + '</label><input class="input" type="number" inputmode="decimal" min="0" step="any" data-' + at + '="' + esc(f.id) + '" placeholder="0" value="' + esc(o[f.id] !== undefined ? o[f.id] : '') + '"></div>'; }).join('');
+    }
+    var inputs = numF.length ? '<div class="ct-sec" style="color:var(--good)">🎁 With Scheme</div><div class="row2">' + grid('with') + '</div><div class="ct-sec" style="color:var(--warn,#d97706)">Without Scheme</div><div class="row2">' + grid('without') + '</div>' : '';
     var w = openModal('<h3>' + (x ? '✏️ Entry edit karo' : '➕ Nayi catalog entry') + '</h3>' +
       '<form id="catF" autocomplete="off">' +
         '<div class="field"><label>INS number</label><input class="input" name="ins" maxlength="60" placeholder="e.g. 1024" value="' + esc(x ? x.ins : '') + '"></div>' +
-        '<div class="field"><label>Scheme</label><select class="select" name="scheme"><option value="with"' + (sch === 'with' ? ' selected' : '') + '>🎁 With Scheme</option><option value="without"' + (sch === 'without' ? ' selected' : '') + '>Without Scheme</option></select></div>' +
-        photos + (inputs ? '<div class="row2">' + inputs + '</div>' : '') +
+        photos + inputs +
         '<div class="field"><label>Note (optional)</label><input class="input" name="note" maxlength="200" placeholder="e.g. 10 pe 1 free" value="' + esc(x ? x.note || '' : '') + '"></div>' +
         '<div class="foot"><button type="button" class="btn ghost" data-no>Cancel</button><button type="submit" class="btn">Save</button></div>' +
       '</form>');
@@ -196,13 +220,15 @@
     };
     f.onsubmit = function(e){
       e.preventDefault();
-      var ins = E['ins'].value.trim(), scheme = E['scheme'].value;
+      var ins = E['ins'].value.trim();
       if (!ins) return say('INS number daalo.', true);
-      var dup = D.items.filter(function(q){ return (!x || q.id !== x.id) && String(q.ins).toLowerCase() === ins.toLowerCase() && q.scheme === scheme; })[0];
-      if (dup) return say('Yeh INS number ' + SC[scheme] + ' me pehle se hai — usse edit karo.', true);
-      var q = {}; f.querySelectorAll('[data-q]').forEach(function(i){ if (i.value.trim() !== '') q[i.dataset.q] = num(i.value); });
+      var dup = D.items.filter(function(q){ return (!x || q.id !== x.id) && String(q.ins).toLowerCase() === ins.toLowerCase(); })[0];
+      if (dup) return say('Yeh INS number pehle se hai — usse edit karo.', true);
+      var qw = {}, qn = {};
+      f.querySelectorAll('[data-qw]').forEach(function(i){ if (i.value.trim() !== '') qw[i.dataset.qw] = num(i.value); });
+      f.querySelectorAll('[data-qn]').forEach(function(i){ if (i.value.trim() !== '') qn[i.dataset.qn] = num(i.value); });
       var it = x || { id:uid('c'), c:Date.now() }, oldPics = x ? JSON.stringify(x.pics || {}) : '{}';
-      it.ins = ins; it.scheme = scheme; it.q = q; it.note = E['note'].value.trim(); it.u = Date.now();
+      it.ins = ins; delete it.scheme; delete it.q; it.qw = qw; it.qn = qn; it.note = E['note'].value.trim(); it.u = Date.now();
       it.pics = it.pics || {};
       Object.keys(PH).forEach(function(fid){ if (PH[fid] === 'clear') delete it.pics[fid]; else if (PH[fid]) it.pics[fid] = 1; });
       if (!x) D.items.push(it);
@@ -215,14 +241,14 @@
           return call.then(function(){ delete D.full[key]; if (p === 'clear') delete D.thumbs[key]; else D.thumbs[key] = p.thumb; });
         });
         return Promise.all(jobs).catch(function(er){ say('Entry save ho gayi, par photo save nahi hui. Edit karke dobara try karo.', true); try { handleErr(er); } catch(z){} });
-      }).then(function(){ w.remove(); D.msg = '📒 ' + ins + ' (' + SC[scheme] + ') save ho gaya'; say('Save ho gaya ✓'); draw(); })
+      }).then(function(){ w.remove(); D.msg = '📒 ' + ins + ' — With & Without scheme save ho gaya'; say('Save ho gaya ✓'); draw(); })
         .catch(function(er){ btn.disabled = false; if (!x) D.items = D.items.filter(function(z){ return z !== it; }); else it.pics = JSON.parse(oldPics); try { handleErr(er); } catch(z){} load(); });
     };
     setTimeout(function(){ try { E['ins'].focus(); } catch(e){} }, 60);
   }
   function del(id){
     var x = find(id); if (!x) return;
-    confirmBox('Entry delete karo?', 'INS ' + x.ins + ' (' + SC[x.scheme] + ') hata diya jayega.', 'Delete', true).then(function(ok){
+    confirmBox('Entry delete karo?', 'INS ' + x.ins + ' (With & Without dono) hata diya jayega.', 'Delete', true).then(function(ok){
       if (!ok) return;
       var keys = picFields().filter(function(f){ return x.pics && x.pics[f.id]; }).map(function(f){ return pk(x, f); });
       D.items = D.items.filter(function(q){ return q.id !== id; }); D.msg = ''; draw();
@@ -254,7 +280,7 @@
       if (e.target.closest('[data-up]') && i > 0){ var t = W[i]; W[i] = W[i - 1]; W[i - 1] = t; rd(); }
       else if (e.target.closest('[data-dn]') && i < W.length - 1){ var t2 = W[i]; W[i] = W[i + 1]; W[i + 1] = t2; rd(); }
       else if (e.target.closest('[data-rm]')){
-        var fl = W[i], used = D.items.filter(function(x){ return fl.t === 'pic' ? (x.pics && x.pics[fl.id]) : (x.q && x.q[fl.id] !== undefined); }).length;
+        var fl = W[i], used = D.items.filter(function(x){ return fl.t === 'pic' ? (x.pics && x.pics[fl.id]) : ((x.qw && x.qw[fl.id] !== undefined) || (x.qn && x.qn[fl.id] !== undefined)); }).length;
         confirmBox('Option delete karo?', '“' + fl.name + '” hata diya jayega' + (used ? ' aur ' + used + ' entry me iski ' + (fl.t === 'pic' ? 'photo' : 'quantity') + ' bhi delete ho jayegi.' : '.'), 'Delete', true).then(function(ok){ if (ok){ pull(); W.splice(i, 1); rd(); } });
       }
     });
@@ -279,7 +305,7 @@
       D.fields.forEach(function(f){ if (!keep[f.id] && isPic(f)) D.items.forEach(function(x){ if (x.pics && x.pics[f.id]) gone.push(pk(x, f)); }); });
       D.fields = W;
       D.items.forEach(function(x){
-        if (x.q) Object.keys(x.q).forEach(function(k){ if (!keep[k]) delete x.q[k]; });
+        ['qw', 'qn'].forEach(function(t){ if (x[t]) Object.keys(x[t]).forEach(function(k){ if (!keep[k]) delete x[t][k]; }); });
         if (x.pics) Object.keys(x.pics).forEach(function(k){ if (!keep[k]) delete x.pics[k]; });
       });
       var btn = $('#catSv', w); btn.disabled = true;
@@ -293,25 +319,32 @@
   function colLetter(n){ var t = ''; while (n > 0){ var m = (n - 1) % 26; t = String.fromCharCode(65 + m) + t; n = Math.floor((n - 1) / 26); } return t; }
   function needThumbs(L){ return L.some(function(x){ return hasPics(x) && picFields().some(function(f){ return x.pics[f.id] && !D.thumbs[pk(x, f)]; }); }) ? loadThumbs() : Promise.resolve(); }
   function thumbOf(x, f){ return x.pics && x.pics[f.id] ? D.thumbs[pk(x, f)] || '' : ''; }
+  function exCols(){                                      // columns of the export: photos, then With Scheme set, then Without Scheme set (only the chosen one when a filter is on)
+    var cols = [], sets = D.f === 'with' ? ['w'] : D.f === 'without' ? ['n'] : ['w', 'n'];
+    picFields().forEach(function(f){ cols.push({ pic:true, f:f, name:f.name }); });
+    sets.forEach(function(st){ D.fields.filter(function(f){ return !isPic(f); }).forEach(function(f){ cols.push({ f:f, st:st, name:f.name + (sets.length > 1 ? (st === 'w' ? ' (With)' : ' (Without)') : '') }); }); });
+    return cols;
+  }
+  function cellVal(x, c){ var o = c.st === 'w' ? x.qw : x.qn, v = o && o[c.f.id]; return v === undefined ? '' : v; }
   function exportPdf(){
     var L = list(); if (!L.length) return say('Export karne ke liye koi entry nahi.', true);
     say('PDF ban raha hai…');
     needThumbs(L).then(needPdf).then(function(){
-      var nF = D.fields.length, land = nF > 5, anyPic = picFields().length > 0 && L.some(hasPics);
+      var C = exCols(), land = C.length > 5, anyPic = picFields().length > 0 && L.some(hasPics);
       var P = { doc:new window.jspdf.jsPDF({ orientation:land ? 'l' : 'p', unit:'mm', format:'a4' }) };
-      var nw = L.filter(function(x){ return x.scheme === 'with'; }).length;
+      var nw = L.filter(function(x){ return hasQ(x.qw); }).length, no = L.filter(function(x){ return hasQ(x.qn); }).length;
       var y = pdfStart(P, 'Catalog', fLabel() + '   |   ' + L.length + ' entries   |   Generated ' + STAMP(), land ? 'l' : 'p', true);
-      y = pdfBoxes(P, y, [{ label:'Entries', value:String(L.length) }, { label:'With scheme', value:String(nw), color:[22, 163, 74] }, { label:'Without scheme', value:String(L.length - nw), color:[217, 119, 6] }]);
-      var cs = { 0:{ halign:'center', cellWidth:10 }, 1:{ halign:'left', fontStyle:'bold' }, 2:{ halign:'center' } };
-      D.fields.forEach(function(f, k){ cs[3 + k] = isPic(f) ? { cellWidth:17, halign:'center' } : { halign:'right' }; });
+      y = pdfBoxes(P, y, [{ label:'Entries', value:String(L.length) }, { label:'With scheme', value:String(nw), color:[22, 163, 74] }, { label:'Without scheme', value:String(no), color:[217, 119, 6] }]);
+      var cs = { 0:{ halign:'center', cellWidth:10 }, 1:{ halign:'left', fontStyle:'bold' } };
+      C.forEach(function(c, k){ cs[2 + k] = c.pic ? { cellWidth:17, halign:'center' } : { halign:'right' }; });
       pdfTable(P, { startY:y,
-        head:[['#', 'INS number', 'Scheme'].concat(D.fields.map(function(f){ return PT(f.name); }), ['Note'])],
-        body:L.map(function(x, i){ return [i + 1, PT(x.ins), x.scheme === 'with' ? 'With' : 'Without'].concat(D.fields.map(function(f){ if (isPic(f)) return ''; var v = x.q && x.q[f.id]; return v === undefined ? '-' : fmt(v); }), [PT(x.note || '')]); }),
+        head:[['#', 'INS number'].concat(C.map(function(c){ return PT(c.name); }), ['Note'])],
+        body:L.map(function(x, i){ return [i + 1, PT(x.ins)].concat(C.map(function(c){ if (c.pic) return ''; var v = cellVal(x, c); return v === '' ? '-' : fmt(v); }), [PT(x.note || '')]); }),
         columnStyles:cs, bodyStyles:anyPic ? { minCellHeight:15 } : {},
         didDrawCell:function(h){
-          if (h.section !== 'body' || h.column.index < 3 || h.column.index >= 3 + nF) return;
-          var f = D.fields[h.column.index - 3]; if (!isPic(f)) return;
-          var t = thumbOf(L[h.row.index], f); if (t){ try { P.doc.addImage(t, 'JPEG', h.cell.x + 2.5, h.cell.y + 1.5, 12, 12); } catch(e){} }
+          if (h.section !== 'body' || h.column.index < 2 || h.column.index >= 2 + C.length) return;
+          var c = C[h.column.index - 2]; if (!c.pic) return;
+          var t = thumbOf(L[h.row.index], c.f); if (t){ try { P.doc.addImage(t, 'JPEG', h.cell.x + 2.5, h.cell.y + 1.5, 12, 12); } catch(e){} }
         } });
       pdfFooter(P.doc); saveBlob('KS-catalog-' + (D.f === 'all' ? 'all' : D.f + '-scheme') + '-' + fileStamp() + '.pdf', P.doc.output('blob')); say('PDF ready ✔');
     }).catch(function(e){ say((e && e.message) || 'PDF export fail', true); });
@@ -321,21 +354,20 @@
     say('Excel ban rahi hai…');
     needThumbs(L).then(needExcel).then(function(){
       var wb = new window.ExcelJS.Workbook(); wb.creator = 'KS'; wb.created = new Date();
-      var n = D.fields.length, cols = 4 + n;
-      var ws = xSheet(wb, 'Catalog', cols, [6, 22, 18].concat(D.fields.map(function(f){ return isPic(f) ? 12 : 14; }), [34]), 'KS — Catalog', fLabel() + '  |  ' + L.length + ' entries  |  Generated ' + STAMP(), 4);
-      xHead(ws, 4, ['#', 'INS number', 'Scheme'].concat(D.fields.map(function(f){ return f.name; }), ['Note']));
+      var C = exCols(), n = C.length, cols = 3 + n;
+      var ws = xSheet(wb, 'Catalog', cols, [6, 22].concat(C.map(function(c){ return c.pic ? 12 : 15; }), [34]), 'KS — Catalog', fLabel() + '  |  ' + L.length + ' entries  |  Generated ' + STAMP(), 4);
+      xHead(ws, 4, ['#', 'INS number'].concat(C.map(function(c){ return c.name; }), ['Note']));
       L.forEach(function(x, i){
         var r = ws.getRow(5 + i), z = i % 2 ? X.zebra : null, tall = false;
         xCell(r.getCell(1), i + 1, { h:'center', fill:z });
         xCell(r.getCell(2), x.ins, { h:'left', bold:true, fill:z, fmt:'@' });
-        xCell(r.getCell(3), SC[x.scheme], { h:'center', bold:true, fill:z, color:x.scheme === 'with' ? X.good : 'FFD97706' });
-        D.fields.forEach(function(f, k){
-          if (isPic(f)){
-            xCell(r.getCell(4 + k), '', { fill:z }); var t = thumbOf(x, f);
-            if (t){ tall = true; try { var im = wb.addImage({ base64:t, extension:'jpeg' }); ws.addImage(im, { tl:{ col:3 + k + 0.12, row:4 + i + 0.1 }, ext:{ width:52, height:52 } }); } catch(e){} }
-          } else { var v = x.q && x.q[f.id]; xCell(r.getCell(4 + k), v === undefined ? '' : v, { h:'right', fill:z, fmt:'#,##0.###' }); }
+        C.forEach(function(c, k){
+          if (c.pic){
+            xCell(r.getCell(3 + k), '', { fill:z }); var t = thumbOf(x, c.f);
+            if (t){ tall = true; try { var im = wb.addImage({ base64:t, extension:'jpeg' }); ws.addImage(im, { tl:{ col:2 + k + 0.12, row:4 + i + 0.1 }, ext:{ width:52, height:52 } }); } catch(e){} }
+          } else xCell(r.getCell(3 + k), cellVal(x, c), { h:'right', fill:z, fmt:'#,##0.###', color:c.st === 'w' ? X.good : 'FFD97706' });
         });
-        xCell(r.getCell(4 + n), x.note || '', { h:'left', fill:z, wrap:true });
+        xCell(r.getCell(3 + n), x.note || '', { h:'left', fill:z, wrap:true });
         if (tall) r.height = 44;
       });
       ws.autoFilter = { from:'A4', to:colLetter(cols) + (4 + L.length) };
