@@ -1,0 +1,297 @@
+/* KS · Catalog tab — product catalog: INS number + (Pic / Inner / Box / Carton …) quantity, With Scheme / Without Scheme alag-alag.
+   Har option (Pic, Inner, Box, Carton …) ke liye number entry box hota hai.  ⚙️ Settings me naya option add / rename / delete / order badal sakte ho.
+   Filter: Sab / With Scheme / Without Scheme + INS number search.  Export: PDF aur Excel (jo filter laga ho wahi export hota hai).
+   Data: Code.gs ke 2 naye actions (catGet, catSave) — har user ka apna data CAT_<uid> me.  app.js me koi badlav nahi. */
+(function(){
+  'use strict';
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var esc = function(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); };
+  var say = function(m, bad){ try { toast(m, bad); } catch(e){} };
+  var DEF = function(){ return [{ id:'pic', name:'Pic' }, { id:'inner', name:'Inner' }, { id:'box', name:'Box' }, { id:'carton', name:'Carton' }]; };
+  var D = { items:[], fields:DEF(), loaded:false, loading:false, err:'', user:'', msg:'', f:'all', q:'' };
+  var SC = { with:'With Scheme', without:'Without Scheme' };
+
+  try { TITLES.catalog = ['Catalog', 'INS number, Pic / Inner / Box / Carton — with & without scheme']; } catch(e){}
+  try { NAV_GRP.catalog = 'Workspace'; } catch(e){}
+
+  function num(v){ var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : 0; }
+  function fmt(n){ return n === '' || n == null ? '–' : Number(n).toLocaleString('en-IN', { maximumFractionDigits:3 }); }
+  function uid(p){ return p + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36); }
+
+  /* ---------- server ---------- */
+  function ready(){ try { return typeof S !== 'undefined' && !!S.token && !!S.d; } catch(e){ return false; } }
+  function userKey(){ try { return String((S.me && (S.me.username || S.me.id || S.me.name)) || '') + '|' + String(S.as || ''); } catch(e){ return ''; } }
+  function onView(){ try { return S.view === 'catalog'; } catch(e){ return false; } }
+  function reset(){ D.items = []; D.fields = DEF(); D.loaded = false; D.msg = ''; D.f = 'all'; D.q = ''; }
+  function load(){
+    if (D.loading || !ready()) return Promise.resolve();
+    D.loading = true; D.err = ''; var uk = userKey();
+    return api('catGet', {}).then(function(r){
+      var o = {}; try { o = JSON.parse(r.data || '{}') || {}; } catch(e){ o = {}; }
+      D.items = Array.isArray(o.items) ? o.items : [];
+      D.fields = Array.isArray(o.fields) && o.fields.length ? o.fields.filter(function(x){ return x && x.id && x.name; }) : DEF();
+      D.loaded = true; D.user = uk;
+    }).catch(function(e){ D.err = (e && e.message) || 'Load nahi ho paya'; }).then(function(){ D.loading = false; draw(); });
+  }
+  function save(){
+    var j = JSON.stringify({ items:D.items, fields:D.fields });
+    if (j.length > 220000) return Promise.reject(new Error('Catalog bahut bada ho gaya (limit ~1500 entries). Purani entries delete karo.'));
+    return api('catSave', { data:j });
+  }
+  function find(id){ for (var i = 0; i < D.items.length; i++) if (D.items[i].id === id) return D.items[i]; return null; }
+
+  /* ---------- styles ---------- */
+  var css = document.createElement('style');
+  css.textContent = [
+    '#catRoot .ct-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}',
+    '#catRoot .ct-head h3{margin:0}',
+    '.ct-btns{display:flex;gap:8px;align-items:center;flex-wrap:wrap}',
+    '.ct-plus{width:48px;height:48px;border-radius:50%;border:0;background:var(--brand);color:var(--on-brand);font-size:30px;line-height:1;cursor:pointer;box-shadow:var(--shadow);flex:none}',
+    '.ct-gear{width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:19px;cursor:pointer;flex:none}',
+    '.ct-msg{margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--good-soft);color:var(--good);font-weight:700}',
+    '.ct-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:14px}',
+    '.ct-tile{background:var(--soft2);border-radius:12px;padding:10px 12px}',
+    '.ct-tile small{display:block;color:var(--muted);font-weight:700;font-size:calc(11.5px*var(--fs));text-transform:uppercase;letter-spacing:.3px}',
+    '.ct-tile b{font-size:calc(22px*var(--fs));line-height:1.2}',
+    '.ct-chipbar{display:flex;gap:6px;overflow-x:auto;margin-top:12px;padding-bottom:2px;-webkit-overflow-scrolling:touch}',
+    '.ct-chip{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:7px 14px;font-weight:700;cursor:pointer;font-size:calc(13px*var(--fs));white-space:nowrap}',
+    '.ct-chip.on{background:var(--brand);color:var(--on-brand);border-color:var(--brand)}',
+    '.ct-search{margin-top:12px}',
+    '.ct-row{padding:12px 0;border-top:1px solid var(--line)}',
+    '.ct-top{display:flex;align-items:center;gap:10px;justify-content:space-between}',
+    '.ct-ins{font-weight:800;font-size:calc(16px*var(--fs));word-break:break-word}',
+    '.ct-badge{display:inline-block;border-radius:999px;padding:3px 10px;font-weight:800;font-size:calc(11.5px*var(--fs));margin-left:8px;vertical-align:middle}',
+    '.ct-badge.w{background:var(--good-soft);color:var(--good)}.ct-badge.o{background:var(--warn-soft);color:var(--warn,#d97706)}',
+    '.ct-qty{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px;margin-top:10px}',
+    '.ct-q{background:var(--soft2);border-radius:10px;padding:7px 10px;text-align:center}',
+    '.ct-q small{display:block;color:var(--muted);font-weight:700;font-size:calc(11.5px*var(--fs))}',
+    '.ct-q b{font-size:calc(17px*var(--fs))}',
+    '.ct-note{margin-top:6px;color:var(--muted);font-size:calc(13px*var(--fs))}',
+    '.ct-t{display:flex;gap:6px;flex:none}',
+    '.ct-ib{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;width:34px;height:34px;cursor:pointer;font-size:15px}',
+    '.ct-fld{display:flex;align-items:center;gap:8px;margin-bottom:8px}',
+    '.ct-fld input{flex:1;min-width:0}',
+    '.ct-sec{margin:14px 0 6px;font-weight:800}'
+  ].join('\n');
+  document.head.appendChild(css);
+
+  /* ---------- filtered list ---------- */
+  function list(){
+    var q = D.q.trim().toLowerCase();
+    return D.items.filter(function(x){
+      return (D.f === 'all' || x.scheme === D.f) && (!q || String(x.ins).toLowerCase().indexOf(q) >= 0 || String(x.note || '').toLowerCase().indexOf(q) >= 0);
+    }).sort(function(a, b){
+      var A = String(a.ins).toLowerCase(), B = String(b.ins).toLowerCase();
+      if (A !== B){ var na = parseFloat(A), nb = parseFloat(B); if (isFinite(na) && isFinite(nb) && na !== nb) return na - nb; return A < B ? -1 : 1; }
+      return a.scheme === b.scheme ? 0 : a.scheme === 'with' ? -1 : 1;
+    });
+  }
+  function fLabel(){ return D.f === 'all' ? 'All entries' : SC[D.f]; }
+
+  /* ---------- the tab ---------- */
+  function row(x){
+    var qty = D.fields.map(function(f){ var v = x.q && x.q[f.id]; return '<div class="ct-q"><small>' + esc(f.name) + '</small><b>' + fmt(v === undefined ? '' : v) + '</b></div>'; }).join('');
+    return '<div class="ct-row"><div class="ct-top"><div class="ct-ins">' + esc(x.ins) + '<span class="ct-badge ' + (x.scheme === 'with' ? 'w' : 'o') + '">' + SC[x.scheme] + '</span></div>' +
+      '<div class="ct-t"><button type="button" class="ct-ib" data-e="' + esc(x.id) + '" aria-label="Edit" title="Edit">✏️</button><button type="button" class="ct-ib" data-x="' + esc(x.id) + '" aria-label="Delete" title="Delete">🗑️</button></div></div>' +
+      '<div class="ct-qty">' + qty + '</div>' + (x.note ? '<div class="ct-note">📝 ' + esc(x.note) + '</div>' : '') + '</div>';
+  }
+  function draw(){
+    var root = $('#catRoot'); if (!root) return;
+    var L = list(), nw = D.items.filter(function(x){ return x.scheme === 'with'; }).length, no = D.items.length - nw;
+    var keepQ = $('#catQ', root), hadFocus = keepQ && document.activeElement === keepQ, pos = hadFocus ? keepQ.selectionStart : 0;
+    var head = '<div class="card" style="margin-bottom:16px"><div class="ct-head"><div><h3>📒 Catalog</h3><div class="muted" style="font-size:calc(13px*var(--fs))">INS number ke saath Pic / Inner / Box / Carton — with & without scheme</div></div>' +
+      '<div class="ct-btns"><button type="button" class="btn soft sm" id="catXl">⬇ Excel</button><button type="button" class="btn soft sm" id="catPdf">⬇ PDF</button>' +
+      '<button type="button" class="ct-gear" id="catSet" aria-label="Settings" title="Options add / edit / delete">⚙️</button><button type="button" class="ct-plus" id="catAdd" aria-label="Add entry">+</button></div></div>' +
+      (D.msg ? '<div class="ct-msg">' + esc(D.msg) + '</div>' : '') +
+      '<div class="ct-tiles"><div class="ct-tile"><small>Total</small><b>' + D.items.length + '</b></div><div class="ct-tile"><small>With scheme</small><b>' + nw + '</b></div><div class="ct-tile"><small>Without scheme</small><b>' + no + '</b></div></div>' +
+      '<div class="ct-chipbar">' + [['all', 'Sab'], ['with', '🎁 With Scheme'], ['without', 'Without Scheme']].map(function(c){ return '<button type="button" class="ct-chip' + (D.f === c[0] ? ' on' : '') + '" data-f="' + c[0] + '">' + c[1] + '</button>'; }).join('') + '</div>' +
+      '<input class="input ct-search" id="catQ" type="search" placeholder="INS number ya note search karo…" value="' + esc(D.q) + '" autocomplete="off"></div>';
+    if (!D.loaded){ root.innerHTML = head + '<div class="card muted" style="text-align:center">' + (D.err ? '⚠️ ' + esc(D.err) + ' <button class="btn sm soft" id="catRetry">Retry</button>' : 'Loading…') + '</div>'; return; }
+    root.innerHTML = head + '<div class="card" style="margin-bottom:16px"><h3 style="margin-bottom:2px">' + esc(fLabel()) + ' (' + L.length + ')</h3>' +
+      (L.length ? L.map(row).join('') : '<div class="muted" style="padding:12px 0">' + (D.items.length ? 'Is filter / search me koi entry nahi.' : 'Abhi koi entry nahi. + dabake pehli entry karo.') + '</div>') + '</div>';
+    if (hadFocus){ var nq = $('#catQ', root); if (nq){ nq.focus(); try { nq.setSelectionRange(pos, pos); } catch(e){} } }
+  }
+  function bind(){
+    var root = $('#catRoot'); if (!root || root.__b) return; root.__b = 1;
+    root.addEventListener('click', function(e){
+      var t = e.target, b;
+      if (t.closest('#catAdd')) return form('');
+      if (t.closest('#catSet')) return settings();
+      if (t.closest('#catXl')) return exportXl();
+      if (t.closest('#catPdf')) return exportPdf();
+      if (t.closest('#catRetry')){ D.err = ''; return load(); }
+      if ((b = t.closest('[data-f]'))){ D.f = b.dataset.f; return draw(); }
+      if ((b = t.closest('[data-e]'))) return form(b.dataset.e);
+      if ((b = t.closest('[data-x]'))) return del(b.dataset.x);
+    });
+    root.addEventListener('input', function(e){ if (e.target && e.target.id === 'catQ'){ D.q = e.target.value; draw(); } });
+  }
+
+  /* ---------- add / edit entry ---------- */
+  function form(id){
+    var x = id ? find(id) : null; if (id && !x) return;
+    if (!x && D.items.length >= 1500) return say('Bahut zyada entries ho gayi (max 1500).', true);
+    D.msg = '';
+    var sch = x ? x.scheme : (D.f === 'without' ? 'without' : 'with');
+    var inputs = D.fields.map(function(f){
+      var v = x && x.q && x.q[f.id] !== undefined ? x.q[f.id] : '';
+      return '<div class="field"><label>' + esc(f.name) + '</label><input class="input" type="number" inputmode="decimal" min="0" step="any" data-q="' + esc(f.id) + '" placeholder="0" value="' + esc(v) + '"></div>';
+    }).join('');
+    var w = openModal('<h3>' + (x ? '✏️ Entry edit karo' : '➕ Nayi catalog entry') + '</h3>' +
+      '<form id="catF" autocomplete="off">' +
+        '<div class="field"><label>INS number</label><input class="input" name="ins" maxlength="60" placeholder="e.g. 1024" value="' + esc(x ? x.ins : '') + '"></div>' +
+        '<div class="field"><label>Scheme</label><select class="select" name="scheme"><option value="with"' + (sch === 'with' ? ' selected' : '') + '>🎁 With Scheme</option><option value="without"' + (sch === 'without' ? ' selected' : '') + '>Without Scheme</option></select></div>' +
+        '<div class="row2">' + inputs + '</div>' +
+        '<div class="field"><label>Note (optional)</label><input class="input" name="note" maxlength="200" placeholder="e.g. 10 pe 1 free" value="' + esc(x ? x.note || '' : '') + '"></div>' +
+        '<div class="foot"><button type="button" class="btn ghost" data-no>Cancel</button><button type="submit" class="btn">Save</button></div>' +
+      '</form>');
+    var f = $('#catF', w), E = f.elements;
+    $('[data-no]', w).onclick = function(){ w.remove(); };
+    f.onsubmit = function(e){
+      e.preventDefault();
+      var ins = E['ins'].value.trim(), scheme = E['scheme'].value;
+      if (!ins) return say('INS number daalo.', true);
+      var dup = D.items.filter(function(q){ return (!x || q.id !== x.id) && String(q.ins).toLowerCase() === ins.toLowerCase() && q.scheme === scheme; })[0];
+      if (dup) return say('Yeh INS number ' + SC[scheme] + ' me pehle se hai — usse edit karo.', true);
+      var q = {}; f.querySelectorAll('[data-q]').forEach(function(i){ if (i.value.trim() !== '') q[i.dataset.q] = num(i.value); });
+      var it = x || { id:uid('c'), c:Date.now() };
+      it.ins = ins; it.scheme = scheme; it.q = q; it.note = E['note'].value.trim(); it.u = Date.now();
+      if (!x) D.items.push(it);
+      var btn = $('button[type=submit]', f); btn.disabled = true;
+      save().then(function(){ w.remove(); D.msg = '📒 ' + ins + ' (' + SC[scheme] + ') save ho gaya'; say('Save ho gaya ✓'); draw(); })
+        .catch(function(er){ btn.disabled = false; try { handleErr(er); } catch(z){} load(); });
+    };
+    setTimeout(function(){ try { E['ins'].focus(); } catch(e){} }, 60);
+  }
+  function del(id){
+    var x = find(id); if (!x) return;
+    confirmBox('Entry delete karo?', 'INS ' + x.ins + ' (' + SC[x.scheme] + ') hata diya jayega.', 'Delete', true).then(function(ok){
+      if (!ok) return;
+      D.items = D.items.filter(function(q){ return q.id !== id; }); D.msg = ''; draw();
+      save().then(function(){ say('Entry delete ho gayi'); }).catch(function(e){ try { handleErr(e); } catch(z){} load(); });
+    });
+  }
+
+  /* ---------- settings: add / rename / delete / reorder options ---------- */
+  function settings(){
+    var W = D.fields.map(function(f){ return { id:f.id, name:f.name }; });
+    var w = openModal('<h3>⚙️ Catalog options</h3><p class="sub">Yahan se Pic / Inner / Box / Carton jaise options badal sakte ho, naya add kar sakte ho ya delete kar sakte ho. Har option ke liye entry me number box aayega.</p>' +
+      '<div id="catFl"></div>' +
+      '<div class="ct-sec">➕ Naya option</div><div class="ct-fld"><input class="input" id="catNew" maxlength="30" placeholder="e.g. Dozen, Set, Master Carton"><button type="button" class="btn sm" id="catNewB">Add</button></div>' +
+      '<div class="foot"><button type="button" class="btn ghost" data-no>Cancel</button><button type="button" class="btn" id="catSv">Save</button></div>');
+    var box = $('#catFl', w);
+    function rd(){
+      box.innerHTML = W.length ? W.map(function(f, i){
+        return '<div class="ct-fld" data-i="' + i + '"><input class="input" data-n maxlength="30" value="' + esc(f.name) + '">' +
+          '<button type="button" class="ct-ib" data-up aria-label="Up"' + (i === 0 ? ' disabled' : '') + '>▲</button><button type="button" class="ct-ib" data-dn aria-label="Down"' + (i === W.length - 1 ? ' disabled' : '') + '>▼</button>' +
+          '<button type="button" class="ct-ib" data-rm aria-label="Delete">🗑️</button></div>';
+      }).join('') : '<div class="muted">Koi option nahi. Neeche se add karo.</div>';
+    }
+    function pull(){ box.querySelectorAll('[data-i]').forEach(function(r){ W[+r.dataset.i].name = $('[data-n]', r).value; }); }
+    rd();
+    box.addEventListener('click', function(e){
+      var r = e.target.closest('[data-i]'); if (!r) return; var i = +r.dataset.i; pull();
+      if (e.target.closest('[data-up]') && i > 0){ var t = W[i]; W[i] = W[i - 1]; W[i - 1] = t; rd(); }
+      else if (e.target.closest('[data-dn]') && i < W.length - 1){ var t2 = W[i]; W[i] = W[i + 1]; W[i + 1] = t2; rd(); }
+      else if (e.target.closest('[data-rm]')){
+        var used = D.items.filter(function(x){ return x.q && x.q[W[i].id] !== undefined; }).length;
+        confirmBox('Option delete karo?', '“' + W[i].name + '” hata diya jayega' + (used ? ' aur ' + used + ' entry me iski quantity bhi delete ho jayegi.' : '.'), 'Delete', true).then(function(ok){ if (ok){ pull(); W.splice(i, 1); rd(); } });
+      }
+    });
+    function addNew(){
+      var inp = $('#catNew', w), n = inp.value.trim(); if (!n) return say('Option ka naam likho.', true);
+      pull(); if (W.some(function(f){ return f.name.trim().toLowerCase() === n.toLowerCase(); })) return say('Yeh option pehle se hai.', true);
+      if (W.length >= 20) return say('Max 20 options.', true);
+      W.push({ id:uid('f'), name:n }); inp.value = ''; rd();
+    }
+    $('#catNewB', w).onclick = addNew;
+    $('#catNew', w).onkeydown = function(e){ if (e.key === 'Enter'){ e.preventDefault(); addNew(); } };
+    $('[data-no]', w).onclick = function(){ w.remove(); };
+    $('#catSv', w).onclick = function(){
+      pull(); var names = {};
+      for (var i = 0; i < W.length; i++){
+        var n = W[i].name.trim(); if (!n) return say('Option ka naam khali nahi ho sakta.', true);
+        if (names[n.toLowerCase()]) return say('“' + n + '” do baar hai.', true);
+        names[n.toLowerCase()] = 1; W[i].name = n;
+      }
+      var keep = {}; W.forEach(function(f){ keep[f.id] = 1; });
+      var oldF = D.fields, oldI = JSON.stringify(D.items);
+      D.fields = W; D.items.forEach(function(x){ if (x.q) Object.keys(x.q).forEach(function(k){ if (!keep[k]) delete x.q[k]; }); });
+      var btn = $('#catSv', w); btn.disabled = true;
+      save().then(function(){ w.remove(); D.msg = '⚙️ Options save ho gaye'; say('Options save ho gaye ✓'); draw(); })
+        .catch(function(er){ btn.disabled = false; D.fields = oldF; D.items = JSON.parse(oldI); try { handleErr(er); } catch(z){} });
+    };
+  }
+
+  /* ---------- export (current filter) ---------- */
+  function fileStamp(){ return new Date().toISOString().slice(0, 10); }
+  function colLetter(n){ var t = ''; while (n > 0){ var m = (n - 1) % 26; t = String.fromCharCode(65 + m) + t; n = Math.floor((n - 1) / 26); } return t; }
+  function exportPdf(){
+    var L = list(); if (!L.length) return say('Export karne ke liye koi entry nahi.', true);
+    say('PDF ban raha hai…');
+    needPdf().then(function(){
+      var P = { doc:new window.jspdf.jsPDF({ orientation:D.fields.length > 5 ? 'l' : 'p', unit:'mm', format:'a4' }) };
+      var nw = L.filter(function(x){ return x.scheme === 'with'; }).length;
+      var y = pdfStart(P, 'Catalog', fLabel() + '   |   ' + L.length + ' entries   |   Generated ' + STAMP(), D.fields.length > 5 ? 'l' : 'p', true);
+      y = pdfBoxes(P, y, [{ label:'Entries', value:String(L.length) }, { label:'With scheme', value:String(nw), color:[22, 163, 74] }, { label:'Without scheme', value:String(L.length - nw), color:[217, 119, 6] }]);
+      var cs = { 0:{ halign:'center', cellWidth:10 }, 1:{ halign:'left', fontStyle:'bold' }, 2:{ halign:'center' } };
+      D.fields.forEach(function(_, k){ cs[3 + k] = { halign:'right' }; });
+      pdfTable(P, { startY:y,
+        head:[['#', 'INS number', 'Scheme'].concat(D.fields.map(function(f){ return PT(f.name); }), ['Note'])],
+        body:L.map(function(x, i){ return [i + 1, PT(x.ins), x.scheme === 'with' ? 'With' : 'Without'].concat(D.fields.map(function(f){ var v = x.q && x.q[f.id]; return v === undefined ? '-' : fmt(v); }), [PT(x.note || '')]); }),
+        columnStyles:cs });
+      pdfFooter(P.doc); saveBlob('KS-catalog-' + (D.f === 'all' ? 'all' : D.f + '-scheme') + '-' + fileStamp() + '.pdf', P.doc.output('blob')); say('PDF ready ✔');
+    }).catch(function(e){ say((e && e.message) || 'PDF export fail', true); });
+  }
+  function exportXl(){
+    var L = list(); if (!L.length) return say('Export karne ke liye koi entry nahi.', true);
+    say('Excel ban rahi hai…');
+    needExcel().then(function(){
+      var wb = new window.ExcelJS.Workbook(); wb.creator = 'KS'; wb.created = new Date();
+      var n = D.fields.length, cols = 4 + n;
+      var ws = xSheet(wb, 'Catalog', cols, [6, 22, 18].concat(D.fields.map(function(){ return 14; }), [34]), 'KS — Catalog', fLabel() + '  |  ' + L.length + ' entries  |  Generated ' + STAMP(), 4);
+      xHead(ws, 4, ['#', 'INS number', 'Scheme'].concat(D.fields.map(function(f){ return f.name; }), ['Note']));
+      L.forEach(function(x, i){
+        var r = ws.getRow(5 + i), z = i % 2 ? X.zebra : null;
+        xCell(r.getCell(1), i + 1, { h:'center', fill:z });
+        xCell(r.getCell(2), x.ins, { h:'left', bold:true, fill:z, fmt:'@' });
+        xCell(r.getCell(3), SC[x.scheme], { h:'center', bold:true, fill:z, color:x.scheme === 'with' ? X.good : 'FFD97706' });
+        D.fields.forEach(function(f, k){ var v = x.q && x.q[f.id]; xCell(r.getCell(4 + k), v === undefined ? '' : v, { h:'right', fill:z, fmt:'#,##0.###' }); });
+        xCell(r.getCell(4 + n), x.note || '', { h:'left', fill:z, wrap:true });
+      });
+      ws.autoFilter = { from:'A4', to:colLetter(cols) + (4 + L.length) };
+      return wb.xlsx.writeBuffer();
+    }).then(function(buf){
+      saveBlob('KS-catalog-' + (D.f === 'all' ? 'all' : D.f + '-scheme') + '-' + fileStamp() + '.xlsx', new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); say('Excel ready ✔');
+    }).catch(function(e){ say((e && e.message) || 'Excel export fail', true); });
+  }
+
+  /* ---------- hook into the app (no change needed in app.js) ---------- */
+  window.vCatalog = function(){ return '<div id="catRoot"></div>'; };
+  window.catalogAfter = function(){
+    if (D.loaded && D.user !== userKey()) reset();
+    bind(); draw(); if (!D.loaded && !D.loading){ D.err = ''; load(); }
+  };
+  var _render = window.render;
+  if (typeof _render === 'function' && !_render.__cat){
+    window.render = function(){
+      if (!onView() || !ready()) return _render.apply(this, arguments);
+      try { updateEmpSel(); updateAsSel(); } catch(e){}
+      var v = $('#view'); if (!v) return;
+      v.innerHTML = (typeof banner === 'function' ? banner() : '') + window.vCatalog();
+      try { applyRO(v); } catch(e){}
+      window.catalogAfter();
+    };
+    window.render.__cat = 1;
+  }
+  setInterval(function(){ if (!ready() && D.loaded) reset(); }, 5000);
+
+  (function addTab(){
+    var nav = $('#nav'), src = nav && nav.querySelector('[data-v="work"]'); if (!src || nav.querySelector('[data-v="catalog"]')) return;
+    var b = src.cloneNode(true); b.dataset.v = 'catalog'; b.classList.remove('active', 'hidden', 'th-off');
+    var tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), tn = [];
+    while (tw.nextNode()) if (tw.currentNode.nodeValue.trim()) tn.push(tw.currentNode);
+    tn.forEach(function(n){ n.nodeValue = n.nodeValue.replace('🛠️', '📒').replace('Work', 'Catalog'); });
+    src.after(b);
+  })();
+})();
