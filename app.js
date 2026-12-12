@@ -62,16 +62,18 @@ function callServer(body){
 }
 /* The free Render server falls asleep when idle. While it wakes up (30-60 s) the browser only sees "failed to fetch", so before a request we ping it
    until it answers; if it was asleep, the request was never processed, so it is safe to send it again once it is up. */
-let API_UP = false;
-function wakeApi(){                                              // -> Promise<true> when we had to wait for the server, <false> when it was already awake
+let API_UP = false, WAKE = null;
+function wakeApi(){                                              // -> Promise<true> when we had to wait for the server, <false> when it was already awake (one shared wait for all requests)
   if (API_UP) return Promise.resolve(false);
-  return new Promise(res => {
+  if (WAKE) return WAKE;
+  WAKE = new Promise(res => {
     let n = 0, waited = false;
     const t = () => fetch(API_URL + '/?w=' + Date.now(), { cache:'no-store' })
       .then(r => { if (!r.ok) throw new Error('down'); API_UP = true; res(waited); })
-      .catch(() => { if (!waited){ waited = true; try { toast('⏳ Server jag raha hai… 30-60 second lag sakte hain'); } catch {} } if (++n >= 24){ res(waited); return; } setTimeout(t, 3000); });
+      .catch(() => { if (!waited){ waited = true; try { toast('⏳ Server jag raha hai… 30-60 second lag sakte hain'); } catch {} } if (++n >= 30){ res(waited); return; } setTimeout(t, 3000); });
     t();
-  });
+  }).then(w => { WAKE = null; return w; });
+  return WAKE;
 }
 setInterval(() => { if (API_UP && !document.hidden) fetch(API_URL + '/?k=' + Date.now(), { cache:'no-store' }).then(r => { if (!r.ok) API_UP = false; }).catch(() => { API_UP = false; }); }, 8 * 60 * 1000);   // keeps the server awake while the app is open
 function fetchServer(body, retried){
