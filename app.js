@@ -621,7 +621,7 @@ async function loadAll(){
 }
 function ingest(d){
   S.d = d; S.d.work = S.d.work || []; S.d.passwords = S.d.passwords || []; S.d.links = S.d.links || []; S.d.devices = S.d.devices || []; S.d.vcs = S.d.vcs || []; S.d.vcsUsers = S.d.vcsUsers || []; S.d.rack = S.d.rack || []; S.d.licFields = S.d.licFields || []; S.d.delReqs = S.d.delReqs || {}; S.d.rackCfg = S.d.rackCfg || { fields:['Carton','Inner','Box','Scheme','INS No.'], rows:{ '*':['a','b','c','d'] }, data:{}, presets:[] };
-  S.d.employees = S.d.employees || []; S.d.attAll = S.d.attendanceAll || {};
+  S.d.employees = S.d.employees || []; S.d.attAll = S.d.attendanceAll || {}; S.d.halfTimes = S.d.halfTimes || {};
   S.d.timetable = S.d.timetable || {}; S.d.ttCats = S.d.ttCats || [];
   S.me = S.d.me || null; S.meAt = Date.now(); if (!isAdmin()) S.as = null;
   try { thFromServer(S.me && S.me.theme); } catch(e){}
@@ -2923,25 +2923,48 @@ const badge = code => { const s = smap()[code]; return s ? `<span class="badge" 
 /* ---------- attendance writes ---------- */
 async function setAtt(entries){ if (!can('att')) return deny();
   const who = S.emp, prev = JSON.parse(JSON.stringify(S.d.attendance));
+  const prevH = JSON.parse(JSON.stringify(S.d.halfTimes || {})), H = S.d.halfTimes = S.d.halfTimes || {}; H[who] = H[who] || {};
   entries.forEach(e => {
     if (!S.d.attendance[e.month]) S.d.attendance[e.month] = {};
     if (e.code) S.d.attendance[e.month][e.day] = e.code; else delete S.d.attendance[e.month][e.day];
+    const k = e.month + '-' + e.day;
+    if (e.code && isHalf(e.code) && e.time) H[who][k] = e.time; else delete H[who][k];
   });
   render();
   try { await api('setAttendance', { entries, emp:who }); toast('Attendance saved'); }
-  catch(e){ S.d.attAll[who] = prev; if (S.emp === who) S.d.attendance = prev; render(); handleErr(e); }
+  catch(e){ S.d.attAll[who] = prev; S.d.halfTimes = prevH; if (S.emp === who) S.d.attendance = prev; render(); handleErr(e); }
+}
+/* ---- Half Day: the status whose code is H (or whose label says "half") asks what time the person arrived ---- */
+const isHalf = code => { const x = smap()[code]; return !!x && (x.code === 'H' || /half/i.test(x.label || '')); };
+const halfTime = (m, d) => ((S.d.halfTimes || {})[S.emp] || {})[m + '-' + d] || '';
+const t12 = t => { if (!/^\d{2}:\d{2}$/.test(t || '')) return ''; const h = +t.slice(0, 2); return (h % 12 || 12) + ':' + t.slice(3) + ' ' + (h < 12 ? 'AM' : 'PM'); };
+function halfAsk(m, d){ if (!can('att')) return deny();
+  const code = (S.d.statuses.find(x => isHalf(x.code)) || {}).code; if (!code) return toast('Half Day status not found in Settings', true);
+  askHalfTime(m, d, code);
+}
+function askHalfTime(m, d, code){
+  const n = new Date(), def = halfTime(m, d) || (String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'));
+  const w = openModal(`<h3>Half Day · ${d} ${MONTHS[m-1]}</h3><p class="sub">Kitne baje aaye? (What time did you arrive?)</p>
+    <div class="field"><label>Arrival time</label><input class="input" type="time" id="hdTime" value="${esc(def)}" required></div>
+    <div class="foot"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save Half Day</button></div>`);
+  w.querySelector('[data-x]').onclick = () => w.remove();
+  w.querySelector('[data-ok]').onclick = () => {
+    const t = w.querySelector('#hdTime').value; if (!t) return toast('Time chuno', true);
+    w.remove(); setAtt([{ month:m, day:d, code, time:t }]);
+  };
 }
 function dayPicker(m, d){ if (!can('att')) return deny();
   const y = +cfg().year, dt = new Date(y, m-1, d), cur = (S.d.attendance[m]||{})[d] || '';
-  const w = openModal(`<h3>${d} ${MONTHS[m-1]} ${y}</h3><p class="sub">${WD[dt.getDay()]}day${cur ? ' · currently ' + esc((smap()[cur]||{}).label || cur) : ' · not marked'}</p>
+  const w = openModal(`<h3>${d} ${MONTHS[m-1]} ${y}</h3><p class="sub">${WD[dt.getDay()]}day${cur ? ' · currently ' + esc((smap()[cur]||{}).label || cur) + (isHalf(cur) && halfTime(m, d) ? ' (arrived ' + t12(halfTime(m, d)) + ')' : '') : ' · not marked'}</p>
     <div class="pick">${S.d.statuses.map(s => `<button data-c="${esc(s.code)}">${badge(s.code)}<span>${esc(s.label)}</span></button>`).join('')}
       ${cur ? `<button data-c="">✕ <span class="muted">Clear this day</span></button>` : ''}</div>
     <div class="foot"><button class="btn ghost" data-x>Close</button></div>`);
-  w.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { w.remove(); setAtt([{month:m, day:d, code:b.dataset.c}]); });
+  w.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { w.remove(); if (b.dataset.c && isHalf(b.dataset.c)) askHalfTime(m, d, b.dataset.c); else setAtt([{month:m, day:d, code:b.dataset.c}]); });
   w.querySelector('[data-x]').onclick = () => w.remove();
 }
 function markToday(code){ if (!can('att')) return deny();
-  const n = new Date(); setAtt([{ month:n.getMonth()+1, day:n.getDate(), code }]);
+  const n = new Date(); if (code && isHalf(code)) return askHalfTime(n.getMonth()+1, n.getDate(), code);
+  setAtt([{ month:n.getMonth()+1, day:n.getDate(), code }]);
 }
 
 /* =====================================================================
@@ -2952,10 +2975,10 @@ function vDashboard(){
   const s = cfg(), sm = smap(), now = new Date(), P = perms(), today = todayISO();
   const inYear = now.getFullYear() === +s.year, m = now.getMonth()+1, d = now.getDate();
   const cur = inYear ? ((S.d.attendance[m]||{})[d] || '') : '';
-  const pa = S.d.statuses.filter(x => x.code === 'P' || x.code === 'A');
+  const pa = S.d.statuses.filter(x => x.code === 'P' || x.code === 'A' || isHalf(x.code));
   const attHtml = inYear ? `<div class="card today">
       <div><div class="small">Today's attendance${(S.d.employees||[]).length > 1 ? ' · ' + esc(emp().name) : ''}</div><div class="big">${WD[now.getDay()]}, ${d} ${MONTHS[m-1]} ${s.year}</div>
-        <div class="small">${cur ? 'Marked as ' + esc((sm[cur]||{}).label || cur) : 'Not marked yet — tap below'}</div></div>
+        <div class="small">${cur ? 'Marked as ' + esc((sm[cur]||{}).label || cur) + (isHalf(cur) && halfTime(m, d) ? ' · arrived ' + t12(halfTime(m, d)) : '') : 'Not marked yet — tap below'}</div></div>
       <div class="mark-row">${pa.map(x => `<button class="mark ${cur===x.code?'on':''}" onclick="markToday('${esc(x.code)}')">${esc(x.code)} · ${esc(x.label.replace(/\s*\(.*\)/,''))}</button>`).join('')}
         ${cur ? `<button class="mark" onclick="markToday('')">Clear</button>` : ''}</div></div>`
     : `<div class="card" style="margin-bottom:16px">Settings year is ${esc(s.year)}, so today's attendance is hidden. Use the Attendance tab.</div>`;
@@ -3087,7 +3110,7 @@ function vAttendance(){
   for (let d = 1; d <= st.dim; d++){
     const c = att[d], col = c && sm[c] ? sm[c].color : '#fff';
     const isT = now.getFullYear() === y && now.getMonth()+1 === m && now.getDate() === d;
-    cells += `<button class="day ${isT?'today-ring':''}" style="background:${esc(col)}" onclick="dayPicker(${m},${d})"><span class="dn">${d}</span><span class="dc">${esc(c||'')}</span></button>`;
+    cells += `<button class="day ${isT?'today-ring':''}" style="background:${esc(col)}" onclick="dayPicker(${m},${d})"><span class="dn">${d}</span><span class="dc">${esc(c||'')}${c && isHalf(c) && halfTime(m, d) ? `<small class="ht">${esc(t12(halfTime(m, d)))}</small>` : ''}</span></button>`;
   }
   const chips = S.d.statuses.map(x => `<span class="chip" style="background:${esc(x.color)}">${esc(x.code)} · ${esc(x.label)}: ${st.counts[x.code]||0}</span>`).join('')
     + `<span class="chip">Paid days: ${st.paid}</span><span class="chip">Salary: ${esc(fm(st.earned))}</span>`;
@@ -3114,7 +3137,7 @@ function vAttendance(){
     </div>
     <div class="chips" style="margin-bottom:16px">${chips}</div>
     <div class="cal">${cells}</div>
-    <p class="muted" style="margin-top:12px;font-size:calc(13px*var(--fs))">Tap a date to mark Present / Absent / Week Off. Changes are saved to your Google Sheet instantly.</p>
+    <p class="muted" style="margin-top:12px;font-size:calc(13px*var(--fs))">Tap a date to mark Present / Absent / Week Off / Half Day (Half Day asks the arrival time). Changes are saved to your Google Sheet instantly.</p>
   </div>
   <div class="card" style="margin-bottom:16px"><h3>Quick actions for ${MONTHS[m-1]}</h3>
     <div class="actions">

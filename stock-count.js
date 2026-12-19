@@ -1,0 +1,206 @@
+/* KS · Stock Count tab — stock lete waqt har product ka count.
+   Jaise product number 1 se 36: har number ke aage  −  [number box]  +  — box me number likho aur + dabao to wo total me judta hai
+   (box khali ho to +1 / −1). Har product ka apna Total dikhta hai, sabse neeche Grand Total (sabka total).
+   "Range / list badlo" se 1–36 ko apni zarurat ke hisaab se badal sakte ho (jaise 1–50, ya A1–A20), naam bhi rename / naya item add / delete.
+   Data: Code.gs ke actions stkGet / stkSave — har user ka apna data (phone aur laptop dono pe same). */
+(function(){
+  'use strict';
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var esc = function(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); };
+  var say = function(m, bad){ try { toast(m, bad); } catch(e){} };
+  var LS = 'ks_stkcount_v1';
+  var D = { items:[], title:'', loaded:false, loading:false, err:'', user:'', edit:false, q:'', timer:null, busy:false, again:false };
+
+  try { TITLES.stockcount = ['Stock Count', 'Product ka count — plus / minus, manual number, total aur grand total']; } catch(e){}
+  try { NAV_GRP.stockcount = 'Overview'; } catch(e){}
+
+  function ready(){ try { return typeof S !== 'undefined' && !!S.token && !!S.d; } catch(e){ return false; } }
+  function userKey(){ try { return String((S.me && (S.me.username || S.me.id || S.me.name)) || '') + '|' + String(S.as || ''); } catch(e){ return ''; } }
+  function onView(){ try { return S.view === 'stockcount'; } catch(e){ return false; } }
+  function num(v){ var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : 0; }
+  function fmt(n){ return Number(n).toLocaleString('en-IN', { maximumFractionDigits:3 }); }
+  function defItems(){ var a = []; for (var i = 1; i <= 36; i++) a.push({ n:String(i), q:0 }); return a; }
+  function clean(a){ return (Array.isArray(a) ? a : []).map(function(x){ return Array.isArray(x) ? { n:String(x[0]), q:num(x[1]) } : null; }).filter(function(x){ return x && x.n !== ''; }); }
+  function grand(){ var t = 0; D.items.forEach(function(x){ t += x.q; }); return t; }
+
+  /* ---------- server (+ a copy on this phone so it opens instantly) ---------- */
+  function pack(){ return JSON.stringify({ v:1, title:D.title, items:D.items.map(function(x){ return [x.n, x.q]; }) }); }
+  function cache(){ try { localStorage.setItem(LS + '|' + userKey(), pack()); } catch(e){} }
+  function apply(j){
+    var o = {}; try { o = JSON.parse(j || '{}') || {}; } catch(e){ o = {}; }
+    var it = clean(o.items); D.items = it.length ? it : defItems(); D.title = String(o.title || '');
+  }
+  function flush(){
+    if (!ready() || D.busy){ if (D.busy) D.again = true; return; }
+    D.busy = true; D.again = false;
+    api('stkSave', { data:pack() }).then(function(){ D.err = ''; }).catch(function(e){ D.err = (e && e.message) || 'Save nahi hua'; })
+      .then(function(){ D.busy = false; if (D.again) flush(); else paintStatus(); });
+  }
+  function save(){ cache(); paintStatus('Saving…'); clearTimeout(D.timer); D.timer = setTimeout(flush, 500); }
+  function load(){
+    if (D.loading || !ready()) return;
+    D.loading = true; D.err = ''; var uk = userKey();
+    try { var c = localStorage.getItem(LS + '|' + uk); if (c && !D.loaded){ apply(c); D.loaded = true; D.user = uk; draw(); } } catch(e){}
+    api('stkGet', {}).then(function(r){
+      if (r && r.data){ apply(r.data); cache(); } else if (!D.loaded){ D.items = defItems(); }
+      D.loaded = true; D.user = uk;
+    }).catch(function(e){ if (!D.loaded){ D.items = defItems(); D.loaded = true; D.user = uk; } D.err = (e && e.message) || 'Load nahi ho paya'; })
+      .then(function(){ D.loading = false; draw(); });
+  }
+  function reset(){ D.items = []; D.loaded = false; D.edit = false; D.q = ''; }
+
+  /* ---------- styles ---------- */
+  var css = document.createElement('style');
+  css.textContent = [
+    '#stkRoot{max-width:760px;margin:0 auto}',
+    '#stkRoot .sc-card{background:var(--card,#fff);border:1px solid var(--line,#e3e3ea);border-radius:16px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.05)}',
+    '#stkRoot .sc-top{display:flex;gap:8px;flex-wrap:wrap;align-items:center}',
+    '#stkRoot .sc-top .grow{flex:1;min-width:140px}',
+    '#stkRoot input.sc-in{border:1px solid var(--line,#d8d8de);background:var(--card,#fff);color:inherit;border-radius:12px;padding:10px 12px;font-size:15px;min-width:0;box-sizing:border-box;width:100%}',
+    '#stkRoot .sc-btn{border:0;border-radius:12px;padding:0 14px;min-height:42px;font-weight:800;font-size:14px;cursor:pointer;background:var(--brand,#5b3df5);color:#fff;white-space:nowrap}',
+    '#stkRoot .sc-btn.gr{background:rgba(120,120,150,.15);color:inherit}',
+    '#stkRoot .sc-btn.rd{background:#fbe8e6;color:#c8372d}',
+    '#stkRoot .sc-row{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--line,#eee)}',
+    '#stkRoot .sc-row:first-child{border-top:0}',
+    '#stkRoot .sc-nm{flex:0 0 auto;min-width:46px;max-width:34%;font-weight:800;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '#stkRoot .sc-nm small{display:block;font-weight:600;font-size:11px;opacity:.6}',
+    '#stkRoot .sc-ctl{flex:1;display:flex;align-items:center;gap:6px;justify-content:flex-end;min-width:0}',
+    '#stkRoot .sc-pm{flex:none;width:42px;height:42px;border:0;border-radius:12px;font-size:22px;font-weight:800;cursor:pointer;line-height:1}',
+    '#stkRoot .sc-pm.m{background:#fbe8e6;color:#c8372d}#stkRoot .sc-pm.p{background:#e3f4ec;color:#0e8a5f}',
+    '#stkRoot input.sc-amt{width:64px;flex:none;text-align:center;padding:10px 4px !important}',
+    '#stkRoot .sc-tot{flex:none;min-width:58px;text-align:right;font-weight:900;font-size:20px;cursor:pointer;padding:2px 4px;border-radius:8px}',
+    '#stkRoot .sc-tot small{display:block;font-size:10px;font-weight:700;opacity:.55;letter-spacing:.4px}',
+    '#stkRoot .sc-grand{position:sticky;bottom:calc(var(--ks-bar,72px) + 8px);z-index:5;background:var(--brand,#5b3df5);color:#fff;border-radius:16px;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;box-shadow:0 6px 20px rgba(0,0,0,.25);margin-top:4px}',
+    '#stkRoot .sc-grand b{font-size:26px}',
+    '#stkRoot .sc-note{font-size:12.5px;opacity:.65;line-height:1.5;margin:6px 2px}',
+    '#stkRoot .sc-st{font-size:12px;opacity:.65;margin-left:auto}',
+    '#stkRoot .sc-edit{display:flex;gap:8px;align-items:center;flex:1}',
+    '#stkRoot .sc-x{flex:none;width:38px;height:38px;border:0;border-radius:10px;background:#fbe8e6;color:#c8372d;font-size:15px;cursor:pointer}',
+    '@media(max-width:420px){#stkRoot .sc-pm{width:38px}#stkRoot input.sc-amt{width:54px}#stkRoot .sc-tot{font-size:18px;min-width:50px}}'
+  ].join('\n');
+  document.head.appendChild(css);
+
+  /* ---------- drawing ---------- */
+  function paintStatus(txt){ var e = $('#scSt'); if (e) e.textContent = D.err ? '⚠ ' + D.err : (txt || (D.busy ? 'Saving…' : 'Saved ✓')); }
+  function shown(){
+    var q = D.q.trim().toLowerCase(), out = [];
+    D.items.forEach(function(x, i){ if (!q || x.n.toLowerCase().indexOf(q) >= 0) out.push(i); });
+    return out;
+  }
+  function rowHtml(i){
+    var x = D.items[i];
+    if (D.edit) return '<div class="sc-row"><div class="sc-edit"><input class="sc-in" data-ren="' + i + '" value="' + esc(x.n) + '" aria-label="Item name"><span class="sc-tot" style="cursor:default">' + fmt(x.q) + '</span></div><button class="sc-x" data-del="' + i + '" aria-label="Delete">🗑</button></div>';
+    return '<div class="sc-row"><div class="sc-nm" title="' + esc(x.n) + '">' + esc(x.n) + '</div>' +
+      '<div class="sc-ctl"><button class="sc-pm m" data-m="' + i + '" aria-label="Minus">−</button>' +
+      '<input class="sc-in sc-amt" data-a="' + i + '" type="number" inputmode="decimal" placeholder="1" aria-label="Number to add">' +
+      '<button class="sc-pm p" data-p="' + i + '" aria-label="Plus">+</button></div>' +
+      '<div class="sc-tot" data-set="' + i + '" title="Tap to set exact total"><small>TOTAL</small><span id="scT' + i + '">' + fmt(x.q) + '</span></div></div>';
+  }
+  function draw(){
+    var root = $('#stkRoot'); if (!root) return;
+    if (!D.loaded){ root.innerHTML = '<div class="sc-card"><p class="sc-note">' + (D.err ? '⚠ ' + esc(D.err) : 'Loading…') + '</p></div>'; return; }
+    var ids = shown(), act = document.activeElement, keep = act && act.id === 'scQ';
+    root.innerHTML =
+      '<div class="sc-card"><div class="sc-top"><input class="sc-in grow" id="scTitle" placeholder="Stock ka naam (optional) — jaise Godown A" value="' + esc(D.title) + '">' +
+      '<input class="sc-in grow" id="scQ" placeholder="🔍 Number / naam dhundo" value="' + esc(D.q) + '"></div>' +
+      '<div class="sc-top" style="margin-top:10px"><button class="sc-btn gr" id="scRange">🔢 Range / list badlo</button>' +
+      '<button class="sc-btn gr" id="scEdit">' + (D.edit ? '✔ Done' : '✏️ Edit items') + '</button>' +
+      (D.edit ? '<button class="sc-btn gr" id="scAdd">＋ Item</button>' : '<button class="sc-btn rd" id="scZero">⟲ Sab 0 karo</button>') +
+      '<span class="sc-st" id="scSt"></span></div></div>' +
+      '<div class="sc-card" id="scList">' + (ids.length ? ids.map(rowHtml).join('') : '<p class="sc-note">Koi item nahi mila.</p>') + '</div>' +
+      '<p class="sc-note">Box me number likho aur <b>+</b> dabao (khali ho to 1 judega). <b>−</b> se kam hota hai. Total par tap karke seedha exact total bhi daal sakte ho.</p>' +
+      '<div class="sc-grand"><span>GRAND TOTAL · ' + D.items.length + ' items</span><b id="scGrand">' + fmt(grand()) + '</b></div>';
+    bind(); paintStatus();
+    if (keep){ var q = $('#scQ'); if (q){ q.focus(); try { q.setSelectionRange(q.value.length, q.value.length); } catch(e){} } }
+  }
+  function refreshRow(i){
+    var t = $('#scT' + i); if (t) t.textContent = fmt(D.items[i].q);
+    var g = $('#scGrand'); if (g) g.textContent = fmt(grand());
+  }
+
+  /* ---------- actions ---------- */
+  function bump(i, sign){
+    var inp = $('[data-a="' + i + '"]'), v = inp && inp.value !== '' ? num(inp.value) : 1;
+    if (!v) v = 1; if (v < 0) v = -v;
+    D.items[i].q = Math.round((D.items[i].q + sign * v) * 1000) / 1000;
+    if (inp) inp.value = '';
+    refreshRow(i); save();
+  }
+  function setExact(i){
+    var x = D.items[i];
+    var w = openModal('<h3>Product ' + esc(x.n) + '</h3><p class="sub">Exact total daalo (abhi: ' + fmt(x.q) + ')</p><div class="field"><input class="input" id="scEx" type="number" inputmode="decimal" value="' + esc(x.q) + '"></div>' +
+      '<div class="foot"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save</button></div>');
+    var inp = w.querySelector('#scEx'); setTimeout(function(){ try { inp.focus(); inp.select(); } catch(e){} }, 50);
+    w.querySelector('[data-x]').onclick = function(){ w.remove(); };
+    var go = function(){ x.q = num(inp.value); w.remove(); refreshRow(i); save(); };
+    w.querySelector('[data-ok]').onclick = go; inp.onkeydown = function(e){ if (e.key === 'Enter') go(); };
+  }
+  function rangeDialog(){
+    var nums = D.items.map(function(x){ return /^\d+$/.test(x.n) ? +x.n : null; }).filter(function(n){ return n != null; });
+    var a = nums.length ? Math.min.apply(null, nums) : 1, b = nums.length ? Math.max.apply(null, nums) : 36;
+    var w = openModal('<h3>List / range badlo</h3><p class="sub">Product number kahan se kahan tak? Jin numbers ka count already hai wo bana rahega.</p>' +
+      '<div class="field"><label>Se (from)</label><input class="input" id="scA" type="number" inputmode="numeric" value="' + a + '"></div>' +
+      '<div class="field"><label>Tak (to)</label><input class="input" id="scB" type="number" inputmode="numeric" value="' + b + '"></div>' +
+      '<div class="field"><label>Naam ke aage prefix (optional, jaise A)</label><input class="input" id="scP" placeholder="khali = sirf number"></div>' +
+      '<div class="foot"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Apply</button></div>');
+    w.querySelector('[data-x]').onclick = function(){ w.remove(); };
+    w.querySelector('[data-ok]').onclick = function(){
+      var f = Math.floor(num(w.querySelector('#scA').value)), t = Math.floor(num(w.querySelector('#scB').value)), p = w.querySelector('#scP').value.trim();
+      if (t < f || t - f > 999) return say('Range sahi daalo (max 1000 items)', true);
+      var old = {}; D.items.forEach(function(x){ old[x.n] = x.q; });
+      var next = []; for (var i = f; i <= t; i++){ var n = p + i; next.push({ n:n, q:old[n] || 0 }); }
+      var lost = D.items.filter(function(x){ return x.q && !next.some(function(y){ return y.n === x.n; }); });
+      var done = function(){ D.items = next; w.remove(); draw(); save(); say('List ban gayi: ' + (p + f) + ' se ' + (p + t)); };
+      if (lost.length){ if (!confirm(lost.length + ' item(s) ka count is range me nahi hai (' + lost.map(function(x){ return x.n; }).slice(0, 8).join(', ') + '…). Phir bhi hata dein?')) return; }
+      done();
+    };
+  }
+  function bind(){
+    var r = $('#stkRoot'); if (!r) return;
+    var t = $('#scTitle'); if (t) t.oninput = function(){ D.title = t.value; save(); };
+    var q = $('#scQ'); if (q) q.oninput = function(){ D.q = q.value; var l = $('#scList'); if (l){ var ids = shown(); l.innerHTML = ids.length ? ids.map(rowHtml).join('') : '<p class="sc-note">Koi item nahi mila.</p>'; bindRows(); } };
+    $('#scRange').onclick = rangeDialog;
+    $('#scEdit').onclick = function(){ D.edit = !D.edit; draw(); };
+    var z = $('#scZero'); if (z) z.onclick = function(){ if (!confirm('Sab items ka count 0 kar dein? (naam bane rahenge)')) return; D.items.forEach(function(x){ x.q = 0; }); draw(); save(); };
+    var ad = $('#scAdd'); if (ad) ad.onclick = function(){ D.items.push({ n:'New item', q:0 }); D.q = ''; draw(); save(); var e = r.querySelectorAll('[data-ren]'); if (e.length){ var l = e[e.length - 1]; l.focus(); l.select(); l.scrollIntoView({ block:'center' }); } };
+    bindRows();
+  }
+  function bindRows(){
+    var r = $('#stkRoot'); if (!r) return;
+    r.querySelectorAll('[data-p]').forEach(function(b){ b.onclick = function(){ bump(+b.dataset.p, 1); }; });
+    r.querySelectorAll('[data-m]').forEach(function(b){ b.onclick = function(){ bump(+b.dataset.m, -1); }; });
+    r.querySelectorAll('[data-a]').forEach(function(inp){ inp.onkeydown = function(e){ if (e.key === 'Enter'){ e.preventDefault(); bump(+inp.dataset.a, 1); } }; });
+    r.querySelectorAll('[data-set]').forEach(function(b){ b.onclick = function(){ setExact(+b.dataset.set); }; });
+    r.querySelectorAll('[data-ren]').forEach(function(inp){ inp.onchange = function(){ var v = inp.value.trim(); if (v) D.items[+inp.dataset.ren].n = v; else inp.value = D.items[+inp.dataset.ren].n; save(); }; });
+    r.querySelectorAll('[data-del]').forEach(function(b){ b.onclick = function(){ var i = +b.dataset.del, x = D.items[i]; if (x.q && !confirm('"' + x.n + '" ka count ' + fmt(x.q) + ' hai. Delete karein?')) return; D.items.splice(i, 1); draw(); save(); }; });
+  }
+
+  /* ---------- hook into the app (no change needed in app.js) ---------- */
+  window.vStockcount = function(){ return '<div id="stkRoot"></div>'; };
+  window.stockcountAfter = function(){
+    if (D.loaded && D.user !== userKey()) reset();
+    draw(); if (!D.loaded && !D.loading) load();
+  };
+  var _render = window.render;
+  if (typeof _render === 'function' && !_render.__stk){
+    window.render = function(){
+      if (!onView() || !ready()) return _render.apply(this, arguments);
+      try { updateEmpSel(); updateAsSel(); } catch(e){}
+      var v = $('#view'); if (!v) return;
+      v.innerHTML = (typeof banner === 'function' ? banner() : '') + window.vStockcount();
+      try { applyRO(v); } catch(e){}
+      window.stockcountAfter();
+    };
+    window.render.__stk = 1;
+  }
+  setInterval(function(){ if (!ready() && D.loaded) reset(); }, 5000);
+
+  (function addTab(){
+    var nav = $('#nav'), src = nav && nav.querySelector('[data-v="dashboard"]'); if (!src || nav.querySelector('[data-v="stockcount"]')) return;
+    var b = src.cloneNode(true); b.dataset.v = 'stockcount'; b.classList.remove('active', 'hidden', 'th-off');
+    var tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT), tn = [];
+    while (tw.nextNode()) if (tw.currentNode.nodeValue.trim()) tn.push(tw.currentNode);
+    tn.forEach(function(n){ n.nodeValue = n.nodeValue.replace('📊', '🧮').replace('Dashboard', 'Stock Count'); });
+    src.after(b);
+  })();
+})();

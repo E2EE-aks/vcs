@@ -160,7 +160,7 @@ function fail_(msg, code) {
 }
 
 var WRITE_ACTIONS = {
-  historyRestore: 1, saveLoginCfg: 1, saveDnsGate: 1, evSaveTasks: 1, evMark: 1, recSave: 1, catSave: 1, catPicSave: 1,
+  historyRestore: 1, saveLoginCfg: 1, saveDnsGate: 1, evSaveTasks: 1, evMark: 1, recSave: 1, catSave: 1, catPicSave: 1, stkSave: 1,
   setup: 1, setAttendance: 1, geoMark: 1, geoPlaceSave: 1, geoPlaceDel: 1, saveSettings: 1, saveStatuses: 1, changeCredentials: 1,
   addExpense: 1, updateExpense: 1, deleteExpense: 1,
   saveLgAccount: 1, deleteLgAccount: 1, addLgEntry: 1, updateLgEntry: 1, deleteLgEntry: 1,
@@ -309,6 +309,8 @@ function route_(req) {
       case 'recSave':           out = recSave_(req); break;
       case 'catGet':            out = catGet_(req); break;
       case 'catSave':           out = catSave_(req); break;
+      case 'stkGet':            out = stkGet_(req); break;
+      case 'stkSave':           out = stkSave_(req); break;
       case 'catPicSave':        out = catPicSave_(req); break;
       case 'catPicThumbs':      out = catPicThumbs_(req); break;
       case 'catPicGet':         out = catPicGet_(req); break;
@@ -1732,6 +1734,19 @@ function recSave_(req) {
   return { ok: true };
 }
 
+// ---- Stock Count tab: each user's own counters (JSON: {v, items:[[name, qty], ...]}), saved in STK_<uid>. ----
+function stkGet_(req) {
+  return { ok: true, data: String(PropertiesService.getScriptProperties().getProperty('STK_' + CTX.uid) || '') };
+}
+function stkSave_(req) {
+  if (CTX.viewing) fail_('Not allowed.', 'PERM');
+  var j = String(req.data || '');
+  if (j.length > 45000) fail_('Too many stock items.');
+  try { var o = JSON.parse(j); if (!o || typeof o !== 'object' || Array.isArray(o)) throw 0; } catch (e) { fail_('The stock data is not valid.'); }
+  PropertiesService.getScriptProperties().setProperty('STK_' + CTX.uid, j);
+  return { ok: true };
+}
+
 // ---- Catalog tab (INS number, Pic / Inner / Box / Carton, with & without scheme): each user's own catalog (JSON: items, fields).
 // Saved in CAT_<uid> and, when big, CAT_<uid>_2 ... _5 (one Sheet cell holds at most 50,000 characters, so it is split in 45,000-character parts). ----
 function catGet_(req) {
@@ -1973,7 +1988,7 @@ function addStatus_(req) {
 function deleteStatus_(req) {
   var s = readSettings_();
   var code = String(req.code || '').trim().toUpperCase();
-  if (code === 'P' || code === 'A' || code === 'W') fail_('P, A and W are core codes and cannot be deleted. You can rename them or change their colour.');
+  if (code === 'P' || code === 'A' || code === 'W' || code === 'H') fail_('P, A, W and H are core codes and cannot be deleted. You can rename them or change their colour.');
   var cur = s.statuses.filter(function (x) { return x.code === code; })[0];
   if (!cur || !cur.row) fail_('Status code not found.');
   var used = 0;
@@ -2034,6 +2049,7 @@ function setAttendance_(req) {
   s.statuses.forEach(function (x) { valid[x.code] = 1; });
   var entries = req.entries || [];
   if (entries.length > 400) fail_('Too many changes in one request.');
+  var ht = halfTimes_(emp.id), htDirty = false;
   entries.forEach(function (e) {
     var m = Number(e.month), d = Number(e.day), code = String(e.code || '').toUpperCase();
     if (!(m >= 1 && m <= 12)) fail_('Invalid month.');
@@ -2042,8 +2058,34 @@ function setAttendance_(req) {
     if (code && !valid[code]) fail_('Unknown status code: ' + code);
     if (!a.rows[m] || !a.dayCol[d]) fail_('Cell not found in Attendance Register.');
     a.sh.getRange(a.rows[m], a.dayCol[d]).setValue(code);
+    var hk = m + '-' + d;                                  // Half Day: the arrival time is kept beside the register (ATTH_<employee>)
+    if (code && halfCode_(s.statuses, code)) {
+      var tm = String(e.time || '').trim();
+      if (/^([01]\d|2[0-3]):[0-5]\d$/.test(tm)) ht[hk] = tm;
+    } else delete ht[hk];
+    htDirty = true;
   });
+  if (htDirty) PropertiesService.getScriptProperties().setProperty('ATTH_' + emp.id, JSON.stringify(ht));
   return { ok: true };
+}
+function halfCode_(statuses, code) {
+  return statuses.some(function (x) { return x.code === code && (x.code === 'H' || /half/i.test(x.label)); });
+}
+function halfTimes_(empId) {
+  try { var o = JSON.parse(PropertiesService.getScriptProperties().getProperty('ATTH_' + empId) || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch (e) { return {}; }
+}
+function halfAll_() {
+  var out = {};
+  readEmployees_().forEach(function (e) { out[e.id] = halfTimes_(e.id); });
+  return out;
+}
+// the "H - Half Day" status (paid 0.5) is added to Settings once, if there is no half-day status yet
+function ensureHalfStatus_() {
+  try {
+    var s = readSettings_();
+    if (!s.statuses.some(function (x) { return x.code === 'H' || /half/i.test(x.label); }))
+      addStatus_({ code: 'H', label: 'Half Day', factor: 0.5, color: '#ffd9a8' });
+  } catch (e) {}
 }
 
 // ---------- GEO-FENCING ATTENDANCE ----------
@@ -4449,6 +4491,7 @@ function attAll_() {
   return out;
 }
 function getAll_() {
+  ensureHalfStatus_();
   var s = readSettings_(), p = CTX.perms;
   var T = p.tt === 'none' ? { cats: [], days: {} } : readTT_();
   var RC = p.rack === 'none' ? readRackCfgDefault_() : readRackCfg_();
@@ -4458,6 +4501,7 @@ function getAll_() {
     statuses: s.statuses.map(stripRow_),
     employees: cleanEmps_(readEmployees_()),
     attendanceAll: p.att === 'none' ? {} : attAll_(),
+    halfTimes: p.att === 'none' ? {} : halfAll_(),
     expenses: p.exp === 'none' ? [] : readExpenses_(),
     categories: p.exp === 'none' ? [] : cleanCats_(readCategories_()),
     ledgerAccounts: p.exp === 'none' ? [] : readLgAccounts_(),

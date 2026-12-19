@@ -1458,3 +1458,6 @@ html[data-mode="dark"] table.stk tbody tr:nth-child(even),html[data-mode="dark"]
 *,*::before,*::after{animation:none!important;transition:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;scroll-behavior:auto!important}
 #login{background-size:100% 100%!important}
 .ks-tap,.ks-spark{display:none!important}
+
+/* Half Day: arrival time under the code in the attendance calendar */
+.day .dc .ht{display:block;font-size:.72em;font-weight:700;line-height:1.1;opacity:.8;text-align:right}
