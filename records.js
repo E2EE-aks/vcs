@@ -13,7 +13,7 @@
   var $ = function(s, r){ return (r || document).querySelector(s); };
   var esc = function(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); };
   var say = function(m, bad){ try { toast(m, bad); } catch(e){} };
-  var D = { items:[], fuel:{ mileage:45, rate:0, daily:30 }, wa:'', alerts:true, alertAt:'09:00', loaded:false, loading:false, err:'', user:'', msg:'', f:'all' };
+  var D = { items:[], fuel:{ mileage:45, rate:0, daily:30, reserve:1, odo:null }, wa:'', alerts:true, alertAt:'09:00', loaded:false, loading:false, err:'', user:'', msg:'', f:'all' };
   var lastDay = '';
 
   try { TITLES.records = ['Records', 'Recharge, petrol aur expiry ka record']; } catch(e){}
@@ -33,30 +33,52 @@
   function dinTxt(n){ return n === 0 ? 'aaj' : n === 1 ? 'kal' : n + ' din'; }
 
   /* ---------- petrol model (same maths as server.js recPetrol_) ----------
-     Har fill ka litre = ₹ / rate.  Roz ka use = (roz km) / mileage litre.  Pichhla bacha petrol naye fill me judta jata hai. */
+     Har fill ka litre = ₹ / rate.  Petrol ka use: dono fill me meter km ho to (km farak) / mileage, warna (roz km) / mileage.
+     Abhi ka meter km (ya last fill ka km) ho to bacha petrol km se nikalta hai.  RED SIGN = jab tank me sirf "reserve" litre (default 1 L) bachta hai. */
+  function kmPts(items){
+    var p = [];
+    (items || []).forEach(function(f){ if (f.cat === 'petrol' && okDate(f.date) && +f.km > 0) p.push({ n:dayN(f.date), km:+f.km }); });
+    var o = D.fuel.odo; if (o && +o.km > 0 && okDate(o.date)) p.push({ n:dayN(o.date), km:+o.km });
+    return p.sort(function(a, b){ return a.n - b.n || a.km - b.km; });
+  }
+  function dailyKm(items){                                  // meter readings se asli roz ke km (kam se kam 3 din ka gap)
+    var p = kmPts(items); if (p.length < 2) return 0;
+    var a = p[0], b = p[p.length - 1], d = b.n - a.n, k = b.km - a.km;
+    return d >= 3 && k > 0 ? k / d : 0;
+  }
   function petrol(items, today){
-    var F = D.fuel, mil = +F.mileage, daily = +F.daily;
+    var F = D.fuel, mil = +F.mileage, res = +F.reserve >= 0 ? +F.reserve : 1, auto = dailyKm(items), daily = auto || +F.daily;
     var fl = (items || []).filter(function(x){ return x.cat === 'petrol' && +x.ltr > 0 && okDate(x.date); })
       .sort(function(a, b){ return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.c || 0) - (b.c || 0); });
     if (!fl.length || !(mil > 0) || !(daily > 0)) return null;
-    var lpd = daily / mil, tank = 0, prev = null;
-    fl.forEach(function(f){ var n = dayN(f.date); if (prev !== null) tank = Math.max(0, tank - (n - prev) * lpd); tank += +f.ltr; prev = n; });
-    var t = dayN(today || todayS()), rem = Math.max(0, tank - Math.max(0, t - prev) * lpd), emptyN = prev + Math.floor(tank / lpd);
-    return { lastId:fl[fl.length - 1].id, tank:tank, rem:rem, kmLeft:rem * mil, daysLeft:Math.max(0, emptyN - t), emptyN:emptyN, emptyIso:isoOf(emptyN), over:emptyN < t };
+    var lpd = daily / mil, tank = 0, prev = null, pf = null;
+    fl.forEach(function(f){
+      var n = dayN(f.date);
+      if (pf){ var used = (+f.km > 0 && +pf.km > 0 && +f.km >= +pf.km) ? (+f.km - +pf.km) / mil : (n - prev) * lpd; tank = Math.max(0, tank - used); }
+      tank += +f.ltr; prev = n; pf = f;
+    });
+    var t = dayN(today || todayS()), o = F.odo && +F.odo.km > 0 && okDate(F.odo.date) ? F.odo : null, odo = o ? +o.km : 0;
+    var useKm = +pf.km > 0 && odo >= +pf.km;
+    var used2 = useKm ? (odo - +pf.km) / mil + Math.max(0, t - dayN(o.date)) * lpd : Math.max(0, t - prev) * lpd;
+    var rem = Math.max(0, tank - used2), toRed = Math.max(0, rem - res);
+    var redN = useKm ? t + Math.floor(toRed / lpd) : prev + Math.floor(Math.max(0, tank - res) / lpd);
+    var redOdo = +pf.km > 0 ? +pf.km + Math.max(0, tank - res) * mil : (odo ? odo + toRed * mil : 0);
+    return { lastId:pf.id, tank:tank, rem:rem, res:res, toRed:toRed, kmToRed:toRed * mil, kmLeft:rem * mil, daysLeft:Math.max(0, redN - t), emptyN:redN, emptyIso:isoOf(redN),
+      over:rem <= res + 1e-9, useKm:useKm, daily:daily, auto:!!auto, redOdo:redOdo, odo:odo };
   }
 
   /* ---------- server ---------- */
   function ready(){ try { return typeof S !== 'undefined' && !!S.token && !!S.d; } catch(e){ return false; } }
   function userKey(){ try { return String((S.me && (S.me.username || S.me.id || S.me.name)) || '') + '|' + String(S.as || ''); } catch(e){ return ''; } }
   function onView(){ try { return S.view === 'records'; } catch(e){ return false; } }
-  function reset(){ D.items = []; D.fuel = { mileage:45, rate:0, daily:30 }; D.wa = ''; D.alerts = true; D.alertAt = '09:00'; D.loaded = false; D.msg = ''; D.f = 'all'; }
+  function reset(){ D.items = []; D.fuel = { mileage:45, rate:0, daily:30, reserve:1, odo:null }; D.wa = ''; D.alerts = true; D.alertAt = '09:00'; D.loaded = false; D.msg = ''; D.f = 'all'; }
   function load(){
     if (D.loading || !ready()) return Promise.resolve();
     D.loading = true; D.err = ''; var uk = userKey();
     return api('recGet', {}).then(function(r){
       var o = {}; try { o = JSON.parse(r.data || '{}') || {}; } catch(e){ o = {}; }
       D.items = Array.isArray(o.items) ? o.items : [];
-      var f = o.fuel || {}; D.fuel = { mileage:+f.mileage > 0 ? +f.mileage : 45, rate:+f.rate > 0 ? +f.rate : 0, daily:+f.daily > 0 ? +f.daily : 30 };
+      var f = o.fuel || {}; D.fuel = { mileage:+f.mileage > 0 ? +f.mileage : 45, rate:+f.rate > 0 ? +f.rate : 0, daily:+f.daily > 0 ? +f.daily : 30, reserve:(f.reserve !== undefined && f.reserve !== '' && +f.reserve >= 0) ? +f.reserve : 1, odo:(f.odo && +f.odo.km > 0 && okDate(f.odo.date)) ? { km:+f.odo.km, date:f.odo.date } : null };
       D.wa = String(o.wa || ''); D.alerts = o.alerts !== false; D.alertAt = /^\d\d:\d\d$/.test(o.alertAt || '') ? o.alertAt : '09:00';
       D.loaded = true; D.user = uk;
     }).catch(function(e){ D.err = (e && e.message) || 'Load nahi ho paya'; }).then(function(){ D.loading = false; draw(); });
@@ -77,6 +99,8 @@
     '.rc-big{font-size:calc(30px*var(--fs));font-weight:800;line-height:1.15}',
     '.rc-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}',
     '.rc-low{background:var(--warn-soft);border-radius:12px;padding:12px;margin:-4px}',
+    '.rc-red{background:var(--bad-soft,#fde8e6);border-radius:12px;padding:12px;margin:-4px;border:2px solid var(--bad,#dc2626)}',
+    '.rc-odo{display:flex;gap:8px;align-items:center;margin-top:8px}.rc-odo input{flex:1;min-width:0}',
     '.rc-row{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line)}',
     '.rc-badge{min-width:64px;text-align:center;border-radius:10px;padding:7px 6px;font-weight:800;font-size:calc(13px*var(--fs));background:var(--soft2);color:var(--muted);flex:none;line-height:1.2}',
     '.rc-badge b{display:block;font-size:calc(20px*var(--fs))}',
@@ -138,12 +162,12 @@
     var P = petrol(D.items), fills = D.items.filter(function(x){ return x.cat === 'petrol'; }).sort(function(a, b){ return a.date < b.date ? 1 : a.date > b.date ? -1 : (b.c || 0) - (a.c || 0); });
     var pc;
     if (P){
-      var low = P.over || P.daysLeft <= 1;
-      pc = '<div class="card" style="margin-bottom:16px"><div class="rc-pet' + (low ? ' rc-low' : '') + '"><h3 style="margin:0">⛽ Petrol</h3>' +
-        (P.over || P.rem <= 0 ? '<div class="rc-big">Khatam hone ka time ho gaya ⚠️</div><div class="muted">Estimate ke hisab se tank khali hai (' + esc(pretty(P.emptyIso)) + ' ko). Petrol dalwa lo.</div>'
-          : '<div class="rc-big">~' + P.daysLeft + ' din aur chalegi</div><div class="muted">Khatam hoga: <b>' + esc(pretty(P.emptyIso)) + '</b>' + (P.daysLeft === 0 ? ' (aaj)' : P.daysLeft === 1 ? ' (kal)' : '') + '</div>') +
-        '<div class="rc-chips"><span class="chip">🛵 ~' + Math.round(P.kmLeft) + ' km baaki</span><span class="chip">🛢️ ~' + r1(P.rem) + ' L bacha</span></div>' +
-        '<div class="muted" style="font-size:calc(12.5px*var(--fs));margin-top:4px">Mileage ' + r1(D.fuel.mileage) + ' km/L · roz ' + r1(D.fuel.daily) + ' km ke hisab se (⚙️ me badal sakte ho). Yeh andaza hai, meter nahi.</div></div></div>';
+      var low = P.over || P.daysLeft <= 1 || P.kmToRed <= 15, odoRow = '<div class="rc-odo"><input class="input" id="recOdo" type="number" inputmode="decimal" min="0" step="any" placeholder="Abhi meter me kitne km?" value="' + esc(P.odo || '') + '"><button type="button" class="btn sm" id="recOdoSave">📍 Update km</button></div>';
+      pc = '<div class="card" style="margin-bottom:16px"><div class="rc-pet' + (P.over ? ' rc-red' : low ? ' rc-low' : '') + '"><h3 style="margin:0">⛽ Petrol ' + (P.over ? '🔴' : '🟢') + '</h3>' +
+        (P.over ? '<div class="rc-big">🔴 Red sign aa gaya hoga</div><div class="muted">Tank me ~' + r1(P.rem) + ' L (reserve ' + r1(P.res) + ' L) bacha hai. <b>Abhi petrol dalwa lo.</b></div>'
+          : '<div class="rc-big">🔴 Red sign ~' + Math.round(P.kmToRed) + ' km baad</div><div class="muted">' + (P.daysLeft === 0 ? 'Aaj hi' : P.daysLeft === 1 ? 'Kal tak' : '~' + P.daysLeft + ' din me') + ' (<b>' + esc(pretty(P.emptyIso)) + '</b>)' + (P.redOdo ? ' · meter <b>' + Math.round(P.redOdo) + ' km</b> par' : '') + ' — tab petrol dalwana.</div>') +
+        '<div class="rc-chips"><span class="chip">🛢️ ~' + r1(P.rem) + ' L bacha</span><span class="chip">🛵 ~' + Math.round(P.kmLeft) + ' km total baaki</span>' + (P.odo ? '<span class="chip">📍 meter ' + Math.round(P.odo) + ' km</span>' : '') + '</div>' + odoRow +
+        '<div class="muted" style="font-size:calc(12.5px*var(--fs));margin-top:6px">Mileage ' + r1(D.fuel.mileage) + ' km/L · red sign par ' + r1(P.res) + ' L bacha · ' + (P.useKm ? 'meter km se hisab' : 'meter km daalo to sahi hisab milega (abhi roz ke km se andaza)') + ' · roz ~' + r1(P.daily) + ' km' + (P.auto ? ' (meter se)' : ' (⚙️ me badal sakte ho)') + '.</div></div></div>';
     } else {
       pc = '<div class="card" style="margin-bottom:16px"><h3 style="margin-bottom:4px">⛽ Petrol</h3><div class="muted">' + (fills.length ? '⚠️ ⚙️ me mileage aur roz ke km sahi daalo.' : 'Abhi koi petrol record nahi. + dabake ⛽ Petrol chuno aur batao kitne ₹ ka dalwaya — main bataunga kitne din chalega.') + '</div></div>';
     }
@@ -163,7 +187,7 @@
 
     /* petrol history */
     var hc = fills.length ? '<div class="card" style="margin-bottom:16px"><h3 style="margin-bottom:4px">🧾 Petrol history (' + fills.length + ')</h3>' + fills.slice(0, 12).map(function(x){
-      return '<div class="rc-row"><div class="rc-m"><b>' + inr(x.amt) + ' <span class="muted" style="font-weight:600">· ' + r1(x.ltr) + ' L</span></b><small>' + esc(pretty(x.date)) + ' · ₹' + r1(x.rate) + '/L' + (x.note ? ' · ' + esc(x.note) : '') + '</small></div>' +
+      return '<div class="rc-row"><div class="rc-m"><b>' + inr(x.amt) + ' <span class="muted" style="font-weight:600">· ' + r1(x.ltr) + ' L</span></b><small>' + esc(pretty(x.date)) + ' · ₹' + r1(x.rate) + '/L' + (+x.km > 0 ? ' · 📍' + Math.round(x.km) + ' km' : '') + (x.note ? ' · ' + esc(x.note) : '') + '</small></div>' +
         '<div class="rc-t"><button type="button" class="rc-ib" data-e="' + esc(x.id) + '" aria-label="Edit">✏️</button><button type="button" class="rc-ib" data-x="' + esc(x.id) + '" aria-label="Delete">🗑️</button></div></div>';
     }).join('') + (fills.length > 12 ? '<div class="muted" style="padding-top:8px">Pichhle 12 dikh rahe hain.</div>' : '') + '</div>' : '';
 
@@ -176,12 +200,22 @@
       var t = e.target, b;
       if (t.closest('#recAdd')) return form('');
       if (t.closest('#recSet')) return settings();
+      if (t.closest('#recOdoSave')) return saveOdo();
       if (t.closest('#recRetry')){ D.err = ''; return load(); }
       if ((b = t.closest('[data-f]'))){ D.f = b.dataset.f; return draw(); }
       if ((b = t.closest('[data-go]'))){ try { go(b.dataset.go); } catch(x){} return; }
       if ((b = t.closest('[data-e]'))) return form(b.dataset.e);
       if ((b = t.closest('[data-x]'))) return del(b.dataset.x);
     });
+  }
+
+  function saveOdo(){
+    var inp = $('#recOdo'), km = inp ? +inp.value : 0; if (!(km > 0)) return say('Meter ke km daalo.', true);
+    var maxFill = 0; D.items.forEach(function(x){ if (x.cat === 'petrol' && +x.km > maxFill) maxFill = +x.km; });
+    if (km < maxFill) return say('Ye km pichhle petrol record (' + Math.round(maxFill) + ' km) se kam hai.', true);
+    D.fuel.odo = { km:km, date:todayS() };
+    save().then(function(){ var P = petrol(D.items); D.msg = '📍 Meter ' + Math.round(km) + ' km save.' + (P ? (P.over ? ' 🔴 Red sign aa gaya hoga — petrol dalwa lo.' : ' Red sign ~' + Math.round(P.kmToRed) + ' km baad.') : ''); say('Km update ho gaya ✓'); draw(); })
+      .catch(function(e){ try { handleErr(e); } catch(z){} load(); });
   }
 
   /* ---------- add / edit ---------- */
@@ -212,6 +246,7 @@
           '<div class="row2"><div class="field"><label>Date</label><input class="input" type="date" name="pdate" value="' + esc(x && x.cat === 'petrol' ? x.date : today) + '"></div>' +
             '<div class="field"><label>Kitne ₹ ka dalwaya</label><input class="input" type="number" inputmode="decimal" min="1" step="any" name="amt" placeholder="400" value="' + esc(x && x.cat === 'petrol' ? x.amt : '') + '"></div></div>' +
           '<div class="field"><label>Petrol rate (₹ / litre)</label><input class="input" type="number" inputmode="decimal" min="1" step="any" name="rate" placeholder="e.g. 105" value="' + esc(x && x.cat === 'petrol' ? x.rate : (D.fuel.rate || '')) + '"></div>' +
+          '<div class="field"><label>Meter me abhi kitne km (kilometre)</label><input class="input" type="number" inputmode="decimal" min="0" step="any" name="km" placeholder="e.g. 12450 (optional, par km se sahi hisab banta hai)" value="' + esc(x && x.cat === 'petrol' && +x.km > 0 ? x.km : (!x && D.fuel.odo ? '' : '')) + '"></div>' +
         '</div>' +
         '<div id="recE">' +
           '<div class="field"><label>Expense / Income category</label><select class="select" name="e_cat">' + (cats || '<option value="">— pehle Expenses me category banao —</option>') + '</select></div>' +
@@ -241,7 +276,7 @@
     function tempFill(){
       var amt = +E['amt'].value, rate = +E['rate'].value, d = E['pdate'].value;
       if (!(amt > 0) || !(rate > 0) || !okDate(d)) return null;
-      return { id:x ? x.id : '_new', cat:'petrol', date:d, amt:amt, rate:rate, ltr:amt / rate, c:x ? x.c : Date.now() };
+      return { id:x ? x.id : '_new', cat:'petrol', date:d, amt:amt, rate:rate, ltr:amt / rate, km:+E['km'].value > 0 ? +E['km'].value : 0, c:x ? x.c : Date.now() };
     }
     function sync(src){
       var c = curCat(), isP = c === 'petrol', isS = c === 'lic' || c === 'work' || c === 'expense';
@@ -257,7 +292,7 @@
         var tf = tempFill();
         if (!tf){ prev.textContent = 'Amount aur rate daalo — yahin dikhega kitna petrol aaya aur kitne din chalega.'; return; }
         var items = D.items.filter(function(q){ return !x || q.id !== x.id; }).concat([tf]), P = petrol(items);
-        prev.textContent = '⛽ ' + inr(tf.amt) + ' → ' + r1(tf.ltr) + ' L → ~' + Math.round(tf.ltr * D.fuel.mileage) + ' km' + (P ? '\n≈ ' + (P.over ? 'pehle hi khatam' : '~' + P.daysLeft + ' din chalega (khatam: ' + pretty(P.emptyIso) + ')') : '');
+        prev.textContent = '⛽ ' + inr(tf.amt) + ' → ' + r1(tf.ltr) + ' L → ~' + Math.round(tf.ltr * D.fuel.mileage) + ' km' + (P ? '\n🔴 ' + (P.over ? 'red sign pehle hi aa chuka' : 'red sign ~' + Math.round(P.kmToRed) + ' km / ~' + P.daysLeft + ' din baad (' + pretty(P.emptyIso) + ')') : '');
         return;
       }
       var d = E['date'].value, days = +E['days'].value, exp = E['exp'].value;
@@ -306,6 +341,7 @@
         var tf = tempFill(); if (!tf) return say('Date, amount aur petrol rate daalo.', true);
         it = x || { id:'r' + Date.now().toString(36) + Math.floor(Math.random() * 46656).toString(36), c:Date.now() };
         it.cat = 'petrol'; it.date = tf.date; it.amt = tf.amt; it.rate = tf.rate; it.ltr = Math.round(tf.ltr * 1000) / 1000; it.note = note;
+        if (tf.km > 0){ it.km = tf.km; var od = D.fuel.odo; if (!od || tf.km >= +od.km || tf.date > od.date) D.fuel.odo = { km:tf.km, date:tf.date }; } else delete it.km;
         delete it.title; delete it.exp; delete it.days;
         D.fuel.rate = tf.rate;
       } else {
@@ -323,7 +359,7 @@
         w.remove(); D.f = it.cat;
         if (it.cat === 'petrol'){
           var P = petrol(D.items);
-          D.msg = '⛽ ' + inr(it.amt) + ' = ' + r1(it.ltr) + ' L (~' + Math.round(it.ltr * D.fuel.mileage) + ' km). ' + (P ? (P.over ? 'Estimate ke hisab se tank pehle hi khali.' : 'Roz ' + r1(D.fuel.daily) + ' km ke hisab se ~' + P.daysLeft + ' din chalegi, khatam ~' + pretty(P.emptyIso) + '.') + ' Khatam hone par WhatsApp alert aayega.' : '');
+          D.msg = '⛽ ' + inr(it.amt) + ' = ' + r1(it.ltr) + ' L (~' + Math.round(it.ltr * D.fuel.mileage) + ' km). ' + (P ? (P.over ? '🔴 Red sign pehle hi aa chuka hoga.' : '🔴 Red sign ~' + Math.round(P.kmToRed) + ' km (~' + P.daysLeft + ' din) baad, ' + pretty(P.emptyIso) + '.') + ' Red ke paas WhatsApp alert aayega.' : '');
         } else {
           var n = dleft(it.exp);
           D.msg = (CN[it.cat] || '').split(' ')[0] + ' ' + it.title + ': ' + (n < 0 ? (-n) + ' din pehle expire ho chuka' : n === 0 ? 'aaj expire ho raha hai' : n + ' din me expire hoga') + ' (' + pretty(it.exp) + ')';
@@ -348,11 +384,12 @@
       '<form id="recS" autocomplete="off">' +
         '<div class="row2"><div class="field"><label>Scooty mileage (km / L)</label><input class="input" type="number" inputmode="decimal" min="1" step="any" name="mil" value="' + esc(D.fuel.mileage) + '"></div>' +
           '<div class="field"><label>Roz ke km (andaza)</label><input class="input" type="number" inputmode="decimal" min="1" step="any" name="daily" value="' + esc(D.fuel.daily) + '"></div></div>' +
+        '<div class="field"><label>Red sign par kitna petrol bacha rehta hai (L)</label><input class="input" type="number" inputmode="decimal" min="0" step="any" name="res" value="' + esc(D.fuel.reserve) + '"></div>' +
         '<div class="field"><label>Petrol rate (₹ / L) — default</label><input class="input" type="number" inputmode="decimal" min="0" step="any" name="rate" value="' + esc(D.fuel.rate || '') + '"></div>' +
         '<div class="field"><label>WhatsApp number (alert yahin aayega)</label><input class="input" type="tel" name="wa" placeholder="e.g. 9876543210" value="' + esc(D.wa) + '"></div>' +
         '<div class="row2"><div class="field"><label>Alert time</label><input class="input" type="time" name="at" value="' + esc(D.alertAt) + '"></div>' +
           '<div class="field"><label>WhatsApp alert</label><select class="select" name="on"><option value="1"' + (D.alerts ? ' selected' : '') + '>Chalu</option><option value="0"' + (D.alerts ? '' : ' selected') + '>Band</option></select></div></div>' +
-        '<div class="muted" style="font-size:12.5px;margin-bottom:8px">Alert: expiry se 3 din, 1 din pehle aur expiry wale din · petrol khatam hone se 1 din pehle aur khatam wale din. Message server ke WhatsApp se jata hai (WhatsApp tab me connected hona chahiye).</div>' +
+        '<div class="muted" style="font-size:12.5px;margin-bottom:8px">Alert: expiry se 3 din, 1 din pehle aur expiry wale din · red sign aane se 1 din pehle aur red sign wale din. Message server ke WhatsApp se jata hai (WhatsApp tab me connected hona chahiye).</div>' +
         '<div class="foot"><button type="button" class="btn ghost" data-no>Cancel</button><button type="submit" class="btn">Save</button></div>' +
       '</form>');
     var f = $('#recS', w), E = f.elements;
@@ -362,7 +399,8 @@
       var mil = +E['mil'].value, daily = +E['daily'].value, rate = +E['rate'].value || 0, at = E['at'].value, wa = E['wa'].value.replace(/[^\d+]/g, '');
       if (!(mil > 0) || !(daily > 0)) return say('Mileage aur roz ke km daalo.', true);
       if (wa && wa.replace(/\D/g, '').length < 10) return say('WhatsApp number poora daalo (10 digit).', true);
-      D.fuel = { mileage:mil, daily:daily, rate:rate }; D.wa = wa; D.alertAt = /^\d\d:\d\d$/.test(at) ? at : '09:00'; D.alerts = E['on'].value === '1';
+      var res = E['res'].value === '' ? 1 : +E['res'].value; if (!(res >= 0)) return say('Red sign wala petrol (L) sahi daalo.', true);
+      D.fuel = { mileage:mil, daily:daily, rate:rate, reserve:res, odo:D.fuel.odo }; D.wa = wa; D.alertAt = /^\d\d:\d\d$/.test(at) ? at : '09:00'; D.alerts = E['on'].value === '1';
       var btn = $('button[type=submit]', f); btn.disabled = true;
       save().then(function(){ w.remove(); say('Settings save ho gayi ✓'); draw(); })
         .catch(function(er){ btn.disabled = false; try { handleErr(er); } catch(z){} load(); });

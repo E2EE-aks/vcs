@@ -1484,14 +1484,21 @@ function makeApp(store, env) {
   // (the main admin falls back to the LIC alert number). Sent from the main admin's linked WhatsApp, once per alert per day, at the user's alert time (default 09:00 IST).
   const recN_ = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? Math.round(Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000) : NaN; };
   const recIso_ = n => new Date(n * 86400000).toISOString().slice(0, 10);
-  function recPetrol_(d, today) {                                          // same maths as the Records tab: litres = amount / rate, daily use = daily km / mileage, leftover petrol carries into the next fill
-    const F = d.fuel || {}, mil = +F.mileage || 45, daily = +F.daily || 30;
+  function recPetrol_(d, today) {                                          // same maths as the Records tab: litres = amount / rate; use = km difference / mileage (meter km) or daily km / mileage; RED SIGN = only "reserve" litres (default 1) left
+    const F = d.fuel || {}, mil = +F.mileage || 45, res = (F.reserve !== undefined && F.reserve !== '' && +F.reserve >= 0) ? +F.reserve : 1;
     const fl = (d.items || []).filter(x => x && x.cat === 'petrol' && +x.ltr > 0 && !isNaN(recN_(x.date))).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.c || 0) - (b.c || 0));
     if (!fl.length) return null;
-    const lpd = daily / mil; let tank = 0, prev = null;
-    fl.forEach(f => { const n = recN_(f.date); if (prev !== null) tank = Math.max(0, tank - (n - prev) * lpd); tank += +f.ltr; prev = n; });
-    const t = recN_(today), rem = Math.max(0, tank - Math.max(0, t - prev) * lpd), emptyN = prev + Math.floor(tank / lpd);
-    return { id: fl[fl.length - 1].id, last: fl[fl.length - 1], rem, kmLeft: rem * mil, dl: emptyN - t, emptyIso: recIso_(emptyN) };
+    const o = F.odo && +F.odo.km > 0 && !isNaN(recN_(F.odo.date)) ? F.odo : null, odo = o ? +o.km : 0;
+    const pts = []; fl.forEach(f => { if (+f.km > 0) pts.push({ n: recN_(f.date), km: +f.km }); }); if (o) pts.push({ n: recN_(o.date), km: odo });
+    pts.sort((a, b) => a.n - b.n || a.km - b.km);
+    let auto = 0; if (pts.length > 1) { const a = pts[0], b = pts[pts.length - 1]; if (b.n - a.n >= 3 && b.km - a.km > 0) auto = (b.km - a.km) / (b.n - a.n); }
+    const daily = auto || +F.daily || 30, lpd = daily / mil; let tank = 0, prev = null, pf = null;
+    fl.forEach(f => { const n = recN_(f.date); if (pf) { const used = (+f.km > 0 && +pf.km > 0 && +f.km >= +pf.km) ? (+f.km - +pf.km) / mil : (n - prev) * lpd; tank = Math.max(0, tank - used); } tank += +f.ltr; prev = n; pf = f; });
+    const t = recN_(today), useKm = +pf.km > 0 && odo >= +pf.km;
+    const used2 = useKm ? (odo - +pf.km) / mil + Math.max(0, t - recN_(o.date)) * lpd : Math.max(0, t - prev) * lpd;
+    const rem = Math.max(0, tank - used2), toRed = Math.max(0, rem - res);
+    const redN = useKm ? t + Math.floor(toRed / lpd) : prev + Math.floor(Math.max(0, tank - res) / lpd);
+    return { id: fl[fl.length - 1].id, last: fl[fl.length - 1], rem, res, kmLeft: rem * mil, kmToRed: toRed * mil, over: rem <= res + 1e-9, dl: redN - t, emptyIso: recIso_(redN) };
   }
   function recAlerts_(d, today) {
     const out = [];
@@ -1502,9 +1509,9 @@ function makeApp(store, env) {
       out.push({ key: 'x|' + x.id + '|' + x.exp + '|' + dl, text: (dl === 0 ? '⚠️ *' + nm + ' aaj expire ho raha hai*' : '⏰ *' + nm + ' ' + dl + ' din me expire hoga*') + '\n\n📌 ' + (x.title || 'Record') + '\n📅 Expiry: ' + licD_(x.exp) + (x.note ? '\n📝 ' + x.note : '') + '\n' + (dl === 0 ? '👉 Aaj hi renew kar lo.' : '👉 Time par renew kar lena.') });
     });
     const P = recPetrol_(d, today);
-    if (P && P.dl <= 1 && P.dl >= -2) {
-      const km = Math.round(P.kmLeft), head = P.dl < 0 ? '⛽ *Petrol khatam ho chuka hoga*' : P.dl === 0 ? '⛽ *Aaj petrol khatam ho sakta hai*' : '⛽ *Kal tak petrol khatam ho sakta hai*';
-      out.push({ key: 'p|' + P.id + '|' + (P.dl < 0 ? 'late' : P.dl), text: head + '\n\n🛵 Pichhla petrol: ' + licD_(P.last.date) + ' · ' + licRs_(P.last.amt) + ' (' + (Math.round(P.last.ltr * 10) / 10) + ' L)\n📅 Estimate khatam: ' + licD_(P.emptyIso) + (km > 0 ? '\n📏 ~' + km + ' km baaki' : '') + '\n👉 Petrol dalwa lo, phir Records me naya petrol record kar dena.' });
+    if (P && (P.over || (P.dl <= 1 && P.dl >= -2))) {
+      const km = Math.round(P.kmToRed), head = P.over ? '🔴 *Petrol ka RED SIGN aa gaya hoga*' : P.dl === 0 ? '🔴 *Aaj petrol ka red sign aa sakta hai*' : '🔴 *Kal tak petrol ka red sign aa sakta hai*';
+      out.push({ key: 'p|' + P.id + '|' + (P.over ? 'red' : P.dl < 0 ? 'late' : P.dl), text: head + '\n\n🛵 Pichhla petrol: ' + licD_(P.last.date) + ' · ' + licRs_(P.last.amt) + ' (' + (Math.round(P.last.ltr * 10) / 10) + ' L)\n🛢️ ~' + (Math.round(P.rem * 10) / 10) + ' L bacha (red sign par ' + (Math.round(P.res * 10) / 10) + ' L)' + (!P.over ? '\n📅 Estimate red sign: ' + licD_(P.emptyIso) + (km > 0 ? '\n📏 ~' + km + ' km baad' : '') : '') + '\n👉 Petrol dalwa lo, phir Records me naya petrol record (aur meter km) kar dena.' });
     }
     return out;
   }
