@@ -20,11 +20,11 @@
   function num(v){ var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : 0; }
   function fmt(n){ return Number(n).toLocaleString('en-IN', { maximumFractionDigits:3 }); }
   function defItems(){ var a = []; for (var i = 1; i <= 36; i++) a.push({ n:String(i), q:0 }); return a; }
-  function clean(a){ return (Array.isArray(a) ? a : []).map(function(x){ return Array.isArray(x) ? { n:String(x[0]), q:num(x[1]) } : null; }).filter(function(x){ return x && x.n !== ''; }); }
+  function clean(a){ return (Array.isArray(a) ? a : []).map(function(x){ return Array.isArray(x) ? { n:String(x[0]), q:num(x[1]), p:String(x[2] || '') } : null; }).filter(function(x){ return x && x.n !== ''; }); }
   function grand(){ var t = 0; D.items.forEach(function(x){ t += x.q; }); return t; }
 
   /* ---------- server (+ a copy on this phone so it opens instantly) ---------- */
-  function pack(){ return JSON.stringify({ v:1, title:D.title, items:D.items.map(function(x){ return [x.n, x.q]; }) }); }
+  function pack(){ return JSON.stringify({ v:1, title:D.title, items:D.items.map(function(x){ return x.p ? [x.n, x.q, x.p] : [x.n, x.q]; }) }); }
   function cache(){ try { localStorage.setItem(LS + '|' + userKey(), pack()); } catch(e){} }
   function apply(j){
     var o = {}; try { o = JSON.parse(j || '{}') || {}; } catch(e){ o = {}; }
@@ -89,8 +89,8 @@
   }
   function rowHtml(i){
     var x = D.items[i];
-    if (D.edit) return '<div class="sc-row"><div class="sc-edit"><input class="sc-in" data-ren="' + i + '" value="' + esc(x.n) + '" aria-label="Item name"><span class="sc-tot" style="cursor:default">' + fmt(x.q) + '</span></div><button class="sc-x" data-del="' + i + '" aria-label="Delete">🗑</button></div>';
-    return '<div class="sc-row"><div class="sc-nm" title="' + esc(x.n) + '">' + esc(x.n) + '</div>' +
+    if (D.edit) return '<div class="sc-row"><div class="sc-edit"><input class="sc-in" style="max-width:34%" data-ren="' + i + '" value="' + esc(x.n) + '" aria-label="Item number"><input class="sc-in" data-pn="' + i + '" value="' + esc(x.p || '') + '" placeholder="Product name" aria-label="Product name"><span class="sc-tot" style="cursor:default">' + fmt(x.q) + '</span></div><button class="sc-x" data-del="' + i + '" aria-label="Delete">🗑</button></div>';
+    return '<div class="sc-row"><div class="sc-nm" title="' + esc(x.n + (x.p ? ' · ' + x.p : '')) + '">' + esc(x.n) + (x.p ? '<small>' + esc(x.p) + '</small>' : '') + '</div>' +
       '<div class="sc-ctl"><button class="sc-pm m" data-m="' + i + '" aria-label="Minus">−</button>' +
       '<input class="sc-in sc-amt" data-a="' + i + '" type="number" inputmode="decimal" placeholder="1" aria-label="Number to add">' +
       '<button class="sc-pm p" data-p="' + i + '" aria-label="Plus">+</button></div>' +
@@ -104,6 +104,7 @@
       '<div class="sc-card"><div class="sc-top"><input class="sc-in grow" id="scTitle" placeholder="Stock ka naam (optional) — jaise Godown A" value="' + esc(D.title) + '">' +
       '<input class="sc-in grow" id="scQ" placeholder="🔍 Number / naam dhundo" value="' + esc(D.q) + '"></div>' +
       '<div class="sc-top" style="margin-top:10px"><button class="sc-btn gr" id="scRange">🔢 Range / list badlo</button>' +
+      '<button class="sc-btn gr" id="scPdf">⬇ PDF</button><button class="sc-btn gr" id="scXl">⬇ Excel</button>' +
       '<button class="sc-btn gr" id="scEdit">' + (D.edit ? '✔ Done' : '✏️ Edit items') + '</button>' +
       (D.edit ? '<button class="sc-btn gr" id="scAdd">＋ Item</button>' : '<button class="sc-btn rd" id="scZero">⟲ Sab 0 karo</button>') +
       '<span class="sc-st" id="scSt"></span></div></div>' +
@@ -147,8 +148,8 @@
     w.querySelector('[data-ok]').onclick = function(){
       var f = Math.floor(num(w.querySelector('#scA').value)), t = Math.floor(num(w.querySelector('#scB').value)), p = w.querySelector('#scP').value.trim();
       if (t < f || t - f > 999) return say('Range sahi daalo (max 1000 items)', true);
-      var old = {}; D.items.forEach(function(x){ old[x.n] = x.q; });
-      var next = []; for (var i = f; i <= t; i++){ var n = p + i; next.push({ n:n, q:old[n] || 0 }); }
+      var old = {}, oldP = {}; D.items.forEach(function(x){ old[x.n] = x.q; oldP[x.n] = x.p || ''; });
+      var next = []; for (var i = f; i <= t; i++){ var n = p + i; next.push({ n:n, q:old[n] || 0, p:oldP[n] || '' }); }
       var lost = D.items.filter(function(x){ return x.q && !next.some(function(y){ return y.n === x.n; }); });
       var done = function(){ D.items = next; w.remove(); draw(); save(); say('List ban gayi: ' + (p + f) + ' se ' + (p + t)); };
       if (lost.length){ if (!confirm(lost.length + ' item(s) ka count is range me nahi hai (' + lost.map(function(x){ return x.n; }).slice(0, 8).join(', ') + '…). Phir bhi hata dein?')) return; }
@@ -159,7 +160,7 @@
     var r = $('#stkRoot'); if (!r) return;
     var t = $('#scTitle'); if (t) t.oninput = function(){ D.title = t.value; save(); };
     var q = $('#scQ'); if (q) q.oninput = function(){ D.q = q.value; var l = $('#scList'); if (l){ var ids = shown(); l.innerHTML = ids.length ? ids.map(rowHtml).join('') : '<p class="sc-note">Koi item nahi mila.</p>'; bindRows(); } };
-    $('#scRange').onclick = rangeDialog;
+    $('#scRange').onclick = rangeDialog; $('#scPdf').onclick = exportPdf; $('#scXl').onclick = exportXl;
     $('#scEdit').onclick = function(){ D.edit = !D.edit; draw(); };
     var z = $('#scZero'); if (z) z.onclick = function(){ if (!confirm('Sab items ka count 0 kar dein? (naam bane rahenge)')) return; D.items.forEach(function(x){ x.q = 0; }); draw(); save(); };
     var ad = $('#scAdd'); if (ad) ad.onclick = function(){ D.items.push({ n:'New item', q:0 }); D.q = ''; draw(); save(); var e = r.querySelectorAll('[data-ren]'); if (e.length){ var l = e[e.length - 1]; l.focus(); l.select(); l.scrollIntoView({ block:'center' }); } };
@@ -172,7 +173,56 @@
     r.querySelectorAll('[data-a]').forEach(function(inp){ inp.onkeydown = function(e){ if (e.key === 'Enter'){ e.preventDefault(); bump(+inp.dataset.a, 1); } }; });
     r.querySelectorAll('[data-set]').forEach(function(b){ b.onclick = function(){ setExact(+b.dataset.set); }; });
     r.querySelectorAll('[data-ren]').forEach(function(inp){ inp.onchange = function(){ var v = inp.value.trim(); if (v) D.items[+inp.dataset.ren].n = v; else inp.value = D.items[+inp.dataset.ren].n; save(); }; });
+    r.querySelectorAll('[data-pn]').forEach(function(inp){ inp.onchange = function(){ D.items[+inp.dataset.pn].p = inp.value.trim(); save(); }; });
     r.querySelectorAll('[data-del]').forEach(function(b){ b.onclick = function(){ var i = +b.dataset.del, x = D.items[i]; if (x.q && !confirm('"' + x.n + '" ka count ' + fmt(x.q) + ' hai. Delete karein?')) return; D.items.splice(i, 1); draw(); save(); }; });
+  }
+
+
+  /* ---------- export: PDF + Excel (product number, product name, total, grand total) ---------- */
+  function stamp(){ return new Date().toISOString().slice(0, 10); }
+  function ttl(){ return D.title.trim() || 'Stock Count'; }
+  function exportPdf(){
+    if (!D.items.length) return say('Export karne ke liye koi item nahi.', true);
+    say('PDF ban raha hai…');
+    needPdf().then(function(){
+      var P = { doc:new window.jspdf.jsPDF({ orientation:'p', unit:'mm', format:'a4' }) };
+      var y = pdfStart(P, ttl(), D.items.length + ' items   |   Generated ' + STAMP(), 'p', true);
+      y = pdfBoxes(P, y, [{ label:'Items', value:String(D.items.length) }, { label:'Grand total', value:fmt(grand()), color:[79, 70, 229] }]);
+      pdfTable(P, { startY:y,
+        head:[['#', 'Product No.', 'Product Name', 'Total']],
+        body:D.items.map(function(x, i){ return [i + 1, PT(x.n), PT(x.p || ''), fmt(x.q)]; }),
+        foot:[['', 'GRAND TOTAL', '', fmt(grand())]],
+        columnStyles:{ 0:{ halign:'center', cellWidth:12 }, 1:{ halign:'left', fontStyle:'bold', cellWidth:38 }, 2:{ halign:'left' }, 3:{ halign:'right', fontStyle:'bold', cellWidth:34 } } });
+      pdfFooter(P.doc);
+      var doc = P.doc, n = doc.getNumberOfPages();
+      for (var i = 1; i <= n; i++){ doc.setPage(i); var w = doc.internal.pageSize.getWidth(), h = doc.internal.pageSize.getHeight();
+        doc.setFont('helvetica', 'italic'); doc.setFontSize(8); doc.setTextColor(120, 130, 145);
+        doc.text('This auto generated PDF by aks_vcs', w / 2, h - 6, { align:'center' }); }
+      saveBlob('Stock-Count-' + stamp() + '.pdf', doc.output('blob')); say('PDF ready ✔');
+    }).catch(function(e){ say((e && e.message) || 'PDF export fail', true); });
+  }
+  function exportXl(){
+    if (!D.items.length) return say('Export karne ke liye koi item nahi.', true);
+    say('Excel ban rahi hai…');
+    needExcel().then(function(){
+      var wb = new window.ExcelJS.Workbook(); wb.creator = 'aks_vcs'; wb.created = new Date();
+      var ws = xSheet(wb, 'Stock Count', 4, [7, 18, 34, 16], ttl(), D.items.length + ' items  |  Generated ' + STAMP(), 4);
+      xHead(ws, 4, ['#', 'Product No.', 'Product Name', 'Total']);
+      D.items.forEach(function(x, i){
+        var r = ws.getRow(5 + i), z = i % 2 ? X.zebra : null;
+        xCell(r.getCell(1), i + 1, { h:'center', fill:z });
+        xCell(r.getCell(2), x.n, { h:'left', bold:true, fill:z, fmt:'@' });
+        xCell(r.getCell(3), x.p || '', { h:'left', fill:z });
+        xCell(r.getCell(4), x.q, { h:'right', bold:true, fill:z, fmt:'#,##0.###' });
+      });
+      var t = 5 + D.items.length, tr = ws.getRow(t);
+      xCell(tr.getCell(1), '', { fill:X.soft }); xCell(tr.getCell(2), 'GRAND TOTAL', { h:'left', bold:true, fill:X.soft }); xCell(tr.getCell(3), '', { fill:X.soft });
+      xCell(tr.getCell(4), { formula:'SUM(D5:D' + (t - 1) + ')', result:grand() }, { h:'right', bold:true, fill:X.soft, fmt:'#,##0.###' });
+      ws.mergeCells(t + 2, 1, t + 2, 4); var f = ws.getCell(t + 2, 1); f.value = 'This auto generated file by aks_vcs'; f.font = { italic:true, size:9, color:{ argb:X.mute } };
+      return wb.xlsx.writeBuffer();
+    }).then(function(buf){
+      saveBlob('Stock-Count-' + stamp() + '.xlsx', new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); say('Excel ready ✔');
+    }).catch(function(e){ say((e && e.message) || 'Excel export fail', true); });
   }
 
   /* ---------- hook into the app (no change needed in app.js) ---------- */
