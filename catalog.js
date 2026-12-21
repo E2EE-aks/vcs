@@ -318,13 +318,41 @@
         return rows;
       });
     }
+    if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') return readPdf(file);
     if (/\.xls$/i.test(file.name)) return Promise.reject(new Error('Purani .xls file nahi chalegi. Excel me "Save as .xlsx" ya CSV karke upload karo.'));
     return new Promise(function(res, rej){ var fr = new FileReader(); fr.onload = function(){ res(csvRows(fr.result)); }; fr.onerror = function(){ rej(new Error('File padh nahi paye.')); }; fr.readAsText(file); });
   }
+  var PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/', pdfWorker = null;
+  function readPdf(file){                                   // text PDF -> rows of columns (a gap between words = next column)
+    return loadScript(PDFJS + 'pdf.min.js').then(function(){
+      var L = window.pdfjsLib; if (!L) throw new Error('PDF library load nahi hui (internet check karo).');
+      var wp = pdfWorker ? Promise.resolve() : fetch(PDFJS + 'pdf.worker.min.js').then(function(r){ return r.text(); }).then(function(t){ pdfWorker = URL.createObjectURL(new Blob([t], { type:'text/javascript' })); }).catch(function(){ pdfWorker = PDFJS + 'pdf.worker.min.js'; });
+      return wp.then(function(){ L.GlobalWorkerOptions.workerSrc = pdfWorker; return file.arrayBuffer(); }).then(function(buf){ return L.getDocument({ data:buf }).promise; });
+    }).then(function(doc){
+      var rows = [], chain = Promise.resolve();
+      for (var n = 1; n <= doc.numPages; n++) (function(n){
+        chain = chain.then(function(){ return doc.getPage(n); }).then(function(pg){ return pg.getTextContent(); }).then(function(tc){
+          var its = tc.items.filter(function(t){ return String(t.str).trim() !== ''; }).map(function(t){ return { s:String(t.str).trim(), x:t.transform[4], y:t.transform[5], w:t.width || 0 }; });
+          its.sort(function(a, b){ return Math.abs(a.y - b.y) > 3 ? b.y - a.y : a.x - b.x; });
+          var lines = [], cur = null;
+          its.forEach(function(t){ if (!cur || Math.abs(cur.y - t.y) > 3){ cur = { y:t.y, a:[] }; lines.push(cur); } cur.a.push(t); });
+          lines.forEach(function(l){
+            l.a.sort(function(a, b){ return a.x - b.x; });
+            var cols = [], c = '', end = null;
+            l.a.forEach(function(t){ if (end !== null && t.x - end > 12){ cols.push(c.trim()); c = ''; } c += (c ? ' ' : '') + t.s; end = t.x + t.w; });
+            cols.push(c.trim());
+            if (cols.length < 2){ var m = /^(\S+)\s*[-:=]?\s+(.+)$/.exec(cols[0]); if (m) cols = [m[1], m[2]]; }
+            rows.push(cols);
+          });
+        });
+      })(n);
+      return chain.then(function(){ return rows; });
+    });
+  }
   function namesUpload(){
     var pairs = [];
-    var w = openModal('<h3>⬆ Product names upload</h3><p class="sub">INS number ke saath product ka naam upload karo. <b>Excel (.xlsx) ya CSV</b> file: pehla column = INS number, doosra column = product name (header row ho to bhi chalega). Ya neeche paste karo, ek line me ek: <i>1024, Blue Shirt</i></p>' +
-      '<div class="field"><button type="button" class="btn soft sm" id="cnPick">📁 File chuno</button><input type="file" id="cnFile" accept=".xlsx,.xlsm,.csv,.txt,.tsv,text/csv,text/plain" style="display:none"></div>' +
+    var w = openModal('<h3>⬆ Product names upload</h3><p class="sub">INS number ke saath product ka naam upload karo. <b>Excel (.xlsx), CSV ya PDF</b> file: pehla column = INS number, doosra column = product name (header row ho to bhi chalega). Ya neeche paste karo, ek line me ek: <i>1024, Blue Shirt</i></p>' +
+      '<div class="field"><button type="button" class="btn soft sm" id="cnPick">📁 File chuno</button><input type="file" id="cnFile" accept="*/*" style="display:none"></div>' +
       '<div class="field"><label>Ya yahan paste karo</label><textarea class="input" id="cnTxt" rows="5" placeholder="1024, Blue Cotton Shirt&#10;1025, Red Kurti"></textarea></div>' +
       '<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="cnNew"> Jo INS number catalog me nahi hain unki nayi entry bhi banao</label>' +
       '<div class="muted" id="cnInfo" style="margin:6px 0"></div>' +
@@ -340,7 +368,7 @@
     $('#cnFile', w).onchange = function(){
       var f = this.files && this.files[0]; this.value = ''; if (!f) return;
       info.textContent = 'File padh rahe hain…';
-      readSheet(f).then(function(rows){ pairs = pairsFrom(rows); if (!pairs.length) { go.disabled = true; info.textContent = '⚠ File me INS number + naam wali koi row nahi mili.'; } else stat(); })
+      readSheet(f).then(function(rows){ pairs = pairsFrom(rows); if (!pairs.length) { go.disabled = true; info.textContent = '⚠ File me INS number + naam wali koi row nahi mili. (Scanned / photo wali PDF nahi padhi jaati, sirf text wali PDF.)'; } else stat(); })
         .catch(function(e){ pairs = []; go.disabled = true; info.textContent = '⚠ ' + ((e && e.message) || 'File nahi padh payi'); });
     };
     ta.oninput = function(){ pairs = pairsFrom(csvRows(ta.value)); stat(); };
