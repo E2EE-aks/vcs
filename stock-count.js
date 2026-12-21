@@ -20,16 +20,18 @@
   function onView(){ try { return S.view === 'stockcount'; } catch(e){ return false; } }
   function num(v){ var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : 0; }
   function fmt(n){ return Number(n).toLocaleString('en-IN', { maximumFractionDigits:3 }); }
-  function defItems(){ var a = []; for (var i = 1; i <= 36; i++) a.push({ n:String(i), q:0 }); return a; }
+  function defItems(){ return []; }
   function clean(a){ return (Array.isArray(a) ? a : []).map(function(x){ return Array.isArray(x) ? { n:String(x[0]), q:num(x[1]), p:String(x[2] || ''), g:String(x[3] || '') } : null; }).filter(function(x){ return x && x.n !== ''; }); }
   function grand(){ var t = 0; D.items.forEach(function(x){ t += x.q; }); return t; }
 
   /* ---------- server (+ a copy on this phone so it opens instantly) ---------- */
-  function pack(){ return JSON.stringify({ v:1, title:D.title, items:D.items.map(function(x){ return x.g ? [x.n, x.q, x.p || '', x.g] : x.p ? [x.n, x.q, x.p] : [x.n, x.q]; }) }); }
+  function pack(){ return JSON.stringify({ v:2, title:D.title, items:D.items.map(function(x){ return x.g ? [x.n, x.q, x.p || '', x.g] : x.p ? [x.n, x.q, x.p] : [x.n, x.q]; }) }); }
   function cache(){ try { localStorage.setItem(LS + '|' + userKey(), pack()); } catch(e){} }
   function apply(j){
     var o = {}; try { o = JSON.parse(j || '{}') || {}; } catch(e){ o = {}; }
-    var it = clean(o.items); D.items = it.length ? it : defItems(); D.title = String(o.title || '');
+    var it = clean(o.items);
+    if (!(o.v >= 2)) it = it.filter(function(x){ return x.g || x.q || x.p || !/^\d+$/.test(x.n) || +x.n < 1 || +x.n > 36; });   /* purani default 1–36 list (jinme kuch nahi likha) hata do, ek baar */
+    D.items = it; D.title = String(o.title || '');
   }
   function flush(){
     if (!ready() || D.busy){ if (D.busy) D.again = true; return; }
@@ -132,7 +134,7 @@
       '<button class="sc-btn gr" id="scEdit">' + (D.edit ? '✔ Done' : '✏️ Edit items') + '</button>' +
       (D.edit ? '<button class="sc-btn gr" id="scAdd">＋ Item</button>' : '<button class="sc-btn rd" id="scZero">⟲ Sab 0 karo</button>') +
       '<span class="sc-st" id="scSt"></span></div></div>' +
-      '<div class="sc-card" id="scList">' + (ids.length ? listHtml(ids) : '<p class="sc-note">Koi item nahi mila.</p>') + '</div>' +
+      '<div class="sc-card" id="scList">' + (ids.length ? listHtml(ids) : (D.items.length ? '<p class="sc-note">Koi item nahi mila.</p>' : '<p class="sc-note">Abhi koi item nahi hai. <b>📒 Catalogue se INS lo</b> dabao — INS chuno to uske shades ke number apne aap ban jayenge. (Apni list ke liye ✏️ Edit items → ＋ Item, ya 🔢 Range.)</p>')) + '</div>' +
       '<p class="sc-note">Box me number likho aur <b>+</b> dabao (khali ho to 1 judega). <b>−</b> se kam hota hai. Total par tap karke seedha exact total bhi daal sakte ho.</p>' +
       '<div class="sc-grand"><span>GRAND TOTAL · ' + D.items.length + ' items</span><b id="scGrand">' + fmt(grand()) + '</b></div>';
     bind(); paintStatus();
