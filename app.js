@@ -5152,6 +5152,7 @@ function vSettingsGrid(){
   grid.insertAdjacentHTML('beforeend', bioCard());
   grid.insertAdjacentHTML('beforeend', window.ksOptCard ? ksOptCard() : '');
   grid.insertAdjacentHTML('beforeend', (thCan() && window.bbCard) ? bbCard() : '');
+  grid.insertAdjacentHTML('beforeend', window.qsCard ? qsCard() : '');
   if (isAdmin() && window.lcCard) grid.insertAdjacentHTML('beforeend', lcCard());
   if (isAdmin()) grid.insertAdjacentHTML('beforeend', sessCard());
   if (isAdmin()) grid.insertAdjacentHTML('beforeend', dnsCard());
@@ -5163,8 +5164,8 @@ function vSettingsGrid(){
   return grid;
 }
 /* which settings card belongs where */
-const PROFILE_KEYS = ['photo', 'security', 'sess', 'bio', 'general', 'theme', 'smart', 'bbar'];   // now on the Profile page
-const PROFILE_GROUPS = [['My profile', ['photo', 'security', 'sess', 'bio']], ['Customize', ['theme', 'smart', 'general']]];
+const PROFILE_KEYS = ['photo', 'security', 'sess', 'bio', 'general', 'theme', 'smart', 'bbar', 'qside'];   // now on the Profile page
+const PROFILE_GROUPS = [['My profile', ['photo', 'security', 'sess', 'bio']], ['Customize', ['theme', 'qside', 'smart', 'general']]];
 const SET_GONE = ['status', 'cats'];                                                              // Attendance status codes now live on the Attendance page
 function setKeyed(grid){
   const found = {};
@@ -5204,11 +5205,12 @@ function statusCardHtml(){            // the "Attendance status codes" card (adm
 }
 
 /* ---------- Settings hub: one tile per card, tap a tile to open it ---------- */
-const SET_MATCH = [['batt','Battery alert'],['dns','DNS lock'],['hist','Change history'],['sess','Stay signed in'],['photo','Profile photo'],['theme','Appearance'],['users','Users & access'],['groups','Groups'],['emps','Employees'],['general','General'],['security','Login & security'],['bio','Fingerprint'],['status','Attendance status codes'],['cats','Expense categories'],['export','Data & export'],['vcsproc','VCS Processing'],['drive','Google Drive'],['activity','Activity log'],['trash','Trash'],['dchat','Daily Chats'],['smart','Smart options'],['login','Login page'],['bbar','Bottom bar']];
+const SET_MATCH = [['batt','Battery alert'],['dns','DNS lock'],['hist','Change history'],['sess','Stay signed in'],['photo','Profile photo'],['theme','Appearance'],['users','Users & access'],['groups','Groups'],['emps','Employees'],['general','General'],['security','Login & security'],['bio','Fingerprint'],['status','Attendance status codes'],['cats','Expense categories'],['export','Data & export'],['vcsproc','VCS Processing'],['drive','Google Drive'],['activity','Activity log'],['trash','Trash'],['dchat','Daily Chats'],['smart','Smart options'],['login','Login page'],['bbar','Bottom bar'],['qside','Quick sidebar']];
 const SET_DEF = {
   batt:['🔋','Battery alert','WhatsApp message when charger is connected and battery is full'],
   dns:['🌐','DNS lock','Hide chosen options unless AdGuard / your DNS is active'],
   bbar:['🧭','Bottom bar','Size, font, colours and icons of the bottom bar'],
+  qside:['⚡','Quick sidebar','Apne pasandida options ka quick access side bar'],
   smart:['✨','Smart options','Compact view, swipe back, call reactions, online alerts'],
   login:['🔑','Login page','Pictures, texts, fonts and colours of the sign-in screen'],
   photo:['🖼','Profile photo','Your picture shown in Chat'],
@@ -5232,7 +5234,7 @@ const SET_DEF = {
 };
 const SET_GROUPS = [
   ['Account & security', ['photo','security','sess','bio']],
-  ['Customize', ['theme','bbar','login','smart','general']],
+  ['Customize', ['theme','bbar','qside','login','smart','general']],
   ['Version Control System -OS', ['emps','users','dns','batt','groups','vcsproc','export','drive','activity','hist','trash','dchat']]
 ];
 function setHint(k){

@@ -164,23 +164,40 @@
   function waDialog(){
     var r = waText();
     if (!r.n) return say('Kisi product ka stock nahi hai (sab 0 hai), bhejne ko kuch nahi.', true);
-    var w = openModal('<h3>💬 WhatsApp pe bhejo</h3><p class="sub">Sirf jin products ka stock hai wahi jayenge: <b>' + r.n + '</b> product (stock 0 wale nahi).</p>' +
-      '<div class="field"><label>WhatsApp number (optional)</label><input class="input" id="scWn" type="tel" inputmode="tel" placeholder="khali = WhatsApp me contact khud chuno"></div>' +
-      '<div class="field"><label>Message</label><textarea class="input" id="scWt" rows="8" style="font-size:13px"></textarea></div>' +
-      '<div class="foot"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>💬 WhatsApp kholo</button></div>');
-    var ta = w.querySelector('#scWt'); ta.value = r.text;
-    try { var last = localStorage.getItem('ks_stk_wa'); if (last) w.querySelector('#scWn').value = last; } catch(e){}
+    var list = [], pick = '';
+    var w = openModal('<h3>💬 WhatsApp pe bhejo</h3><p class="sub">Sirf jin products ka stock hai wahi jayenge: <b>' + r.n + '</b> product (stock 0 wale nahi). Neeche se contact chuno — message app ke apne WhatsApp se jayega.</p>' +
+      '<div class="field"><label>Message</label><textarea class="input" id="scWt" rows="5" style="font-size:13px"></textarea></div>' +
+      '<div class="field"><label>Contact / group chuno</label><input class="input" id="scWq" placeholder="🔍 Naam ya number dhundo" autocomplete="off"></div>' +
+      '<div id="scWl" style="max-height:240px;overflow:auto;border:1px solid var(--line,#ddd);border-radius:12px"><div class="muted" style="padding:12px">Contacts load ho rahe hain…</div></div>' +
+      '<div class="foot"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok disabled>💬 Bhejo</button></div>');
+    var ta = w.querySelector('#scWt'), box = w.querySelector('#scWl'), ok = w.querySelector('[data-ok]'), q = w.querySelector('#scWq');
+    ta.value = r.text;
+    function paint(){
+      var f = q.value.trim().toLowerCase(), rows = list.filter(function(c){ return !f || (c.name || '').toLowerCase().indexOf(f) >= 0 || (c.number || '').replace(/\D/g, '').indexOf(f.replace(/\D/g, '') || '\u0000') >= 0; }).slice(0, 150);
+      box.innerHTML = rows.length ? rows.map(function(c){
+        return '<div data-c="' + esc(c.id) + '" style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid var(--line,#eee);cursor:pointer;' + (c.id === pick ? 'background:rgba(91,61,245,.16);' : '') + '">' +
+          '<span style="font-size:20px">' + (c.group ? '👥' : '👤') + '</span><span style="flex:1;min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(c.name || c.number) + '</b>' + (c.number && c.name ? '<small style="opacity:.6">' + esc(c.number) + '</small>' : '') + '</span>' + (c.id === pick ? '<span>✅</span>' : '') + '</div>';
+      }).join('') : '<div class="muted" style="padding:12px">Koi contact nahi mila.</div>';
+    }
+    box.onclick = function(e){ var d = e.target.closest('[data-c]'); if (!d) return; pick = d.dataset.c; ok.disabled = false; paint(); };
+    q.oninput = paint;
     w.querySelector('[data-x]').onclick = function(){ w.remove(); };
-    w.querySelector('[data-ok]').onclick = function(){
-      var no = w.querySelector('#scWn').value.replace(/\D/g, ''), msg = ta.value;
-      if (no && no.length === 10) no = '91' + no;
-      try { if (no) localStorage.setItem('ks_stk_wa', no); } catch(e){}
-      var url = 'https://wa.me/' + no + '?text=' + encodeURIComponent(msg);
-      if (url.length > 7000){
-        try { navigator.clipboard.writeText(msg); say('Message bahut bada hai — copy ho gaya, WhatsApp me paste karo.'); } catch(e){ say('Message bahut bada hai, PDF / Excel use karo.', true); }
-        url = 'https://wa.me/' + no;
-      }
-      w.remove(); window.open(url, '_blank');
+    api('waChats', {}).then(function(c){ return api('waContacts', {}).then(function(k){ return [c.items || [], k.items || []]; }, function(){ return [c.items || [], []]; }); }).then(function(a){
+      var seen = {}; list = [];
+      a[0].concat(a[1]).forEach(function(c){ if (c && c.id && !seen[c.id]){ seen[c.id] = 1; list.push(c); } });
+      paint();
+    }).catch(function(e){
+      box.innerHTML = '<div style="padding:12px">⚠ ' + esc((e && e.message) || 'WhatsApp load nahi hua') + '<br><br><button class="btn sm" id="scWgo">WhatsApp tab kholo (link karne ke liye)</button></div>';
+      var g = box.querySelector('#scWgo'); if (g) g.onclick = function(){ w.remove(); try { go('whatsapp'); } catch(z){} };
+    });
+    ok.onclick = function(){
+      if (!pick) return say('Pehle contact chuno.', true);
+      var msg = ta.value.trim(); if (!msg) return say('Message khali hai.', true);
+      ok.disabled = true; ok.textContent = 'Bhej rahe hain…';
+      api('waSend', { chat:pick, text:msg }).then(function(){
+        w.remove(); say('WhatsApp pe bhej diya ✓');
+        try { go('whatsapp'); setTimeout(function(){ try { if (window.waOpen) window.waOpen(pick); } catch(z){} }, 1500); } catch(z){}
+      }).catch(function(e){ ok.disabled = false; ok.textContent = '💬 Bhejo'; say((e && e.message) || 'Bhej nahi paye', true); });
     };
   }
   function rangeDialog(){
