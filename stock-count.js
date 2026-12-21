@@ -63,7 +63,7 @@
     '#stkRoot .sc-row{display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--line,#eee)}',
     '#stkRoot .sc-row:first-child{border-top:0}',
     '#stkRoot .sc-nm{flex:0 0 auto;min-width:46px;max-width:34%;font-weight:800;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-    '#stkRoot .sc-nm small{display:block;font-weight:600;font-size:11px;opacity:.6}',
+    '#stkRoot .sc-nm small{display:block;font-weight:600;font-size:11px;opacity:.6;overflow:hidden;text-overflow:ellipsis}',
     '#stkRoot .sc-ctl{flex:1;display:flex;align-items:center;gap:6px;justify-content:flex-end;min-width:0}',
     '#stkRoot .sc-pm{flex:none;width:42px;height:42px;border:0;border-radius:12px;font-size:22px;font-weight:800;cursor:pointer;line-height:1}',
     '#stkRoot .sc-pm.m{background:#fbe8e6;color:#c8372d}#stkRoot .sc-pm.p{background:#e3f4ec;color:#0e8a5f}',
@@ -84,13 +84,13 @@
   function paintStatus(txt){ var e = $('#scSt'); if (e) e.textContent = D.err ? '⚠ ' + D.err : (txt || (D.busy ? 'Saving…' : 'Saved ✓')); }
   function shown(){
     var q = D.q.trim().toLowerCase(), out = [];
-    D.items.forEach(function(x, i){ if (!q || x.n.toLowerCase().indexOf(q) >= 0) out.push(i); });
+    D.items.forEach(function(x, i){ if (!q || x.n.toLowerCase().indexOf(q) >= 0 || String(x.p || '').toLowerCase().indexOf(q) >= 0) out.push(i); });
     return out;
   }
   function rowHtml(i){
     var x = D.items[i];
     if (D.edit) return '<div class="sc-row"><div class="sc-edit"><input class="sc-in" style="max-width:34%" data-ren="' + i + '" value="' + esc(x.n) + '" aria-label="Item number"><input class="sc-in" data-pn="' + i + '" value="' + esc(x.p || '') + '" placeholder="Product name" aria-label="Product name"><span class="sc-tot" style="cursor:default">' + fmt(x.q) + '</span></div><button class="sc-x" data-del="' + i + '" aria-label="Delete">🗑</button></div>';
-    return '<div class="sc-row"><div class="sc-nm" title="' + esc(x.n + (x.p ? ' · ' + x.p : '')) + '">' + esc(x.n) + (x.p ? '<small>' + esc(x.p) + '</small>' : '') + '</div>' +
+    return '<div class="sc-row"><div class="sc-nm" data-nm="' + i + '" title="Tap: product name edit karo" style="cursor:pointer">' + esc(x.n) + '<small>' + (x.p ? esc(x.p) + ' ✏️' : '＋ naam likho ✏️') + '</small></div>' +
       '<div class="sc-ctl"><button class="sc-pm m" data-m="' + i + '" aria-label="Minus">−</button>' +
       '<input class="sc-in sc-amt" data-a="' + i + '" type="number" inputmode="decimal" placeholder="1" aria-label="Number to add">' +
       '<button class="sc-pm p" data-p="' + i + '" aria-label="Plus">+</button></div>' +
@@ -104,7 +104,7 @@
       '<div class="sc-card"><div class="sc-top"><input class="sc-in grow" id="scTitle" placeholder="Stock ka naam (optional) — jaise Godown A" value="' + esc(D.title) + '">' +
       '<input class="sc-in grow" id="scQ" placeholder="🔍 Number / naam dhundo" value="' + esc(D.q) + '"></div>' +
       '<div class="sc-top" style="margin-top:10px"><button class="sc-btn gr" id="scRange">🔢 Range / list badlo</button>' +
-      '<button class="sc-btn gr" id="scPdf">⬇ PDF</button><button class="sc-btn gr" id="scXl">⬇ Excel</button>' +
+      '<button class="sc-btn gr" id="scPdf">⬇ PDF</button><button class="sc-btn gr" id="scXl">⬇ Excel</button><button class="sc-btn gr" id="scWa">💬 WhatsApp</button>' +
       '<button class="sc-btn gr" id="scEdit">' + (D.edit ? '✔ Done' : '✏️ Edit items') + '</button>' +
       (D.edit ? '<button class="sc-btn gr" id="scAdd">＋ Item</button>' : '<button class="sc-btn rd" id="scZero">⟲ Sab 0 karo</button>') +
       '<span class="sc-st" id="scSt"></span></div></div>' +
@@ -136,6 +136,53 @@
     var go = function(){ x.q = num(inp.value); w.remove(); refreshRow(i); save(); };
     w.querySelector('[data-ok]').onclick = go; inp.onkeydown = function(e){ if (e.key === 'Enter') go(); };
   }
+  function editName(i){
+    var x = D.items[i]; if (!x) return;
+    var w = openModal('<h3>Product ' + esc(x.n) + '</h3><p class="sub">Product ka number aur naam badlo</p>' +
+      '<div class="field"><label>Product number</label><input class="input" id="scEn" maxlength="40" value="' + esc(x.n) + '"></div>' +
+      '<div class="field"><label>Product name</label><input class="input" id="scEp" maxlength="120" placeholder="Product ka naam" value="' + esc(x.p || '') + '"></div>' +
+      '<div class="foot"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>Save</button></div>');
+    var inp = w.querySelector('#scEp'); setTimeout(function(){ try { inp.focus(); inp.select(); } catch(e){} }, 50);
+    w.querySelector('[data-x]').onclick = function(){ w.remove(); };
+    var go = function(){
+      var n = w.querySelector('#scEn').value.trim(), p = inp.value.trim();
+      if (!n) return say('Product number khali nahi ho sakta.', true);
+      if (D.items.some(function(y, k){ return k !== i && y.n === n; })) return say('Ye product number pehle se hai.', true);
+      x.n = n; x.p = p; w.remove(); draw(); save();
+    };
+    w.querySelector('[data-ok]').onclick = go; inp.onkeydown = function(e){ if (e.key === 'Enter') go(); };
+  }
+
+  /* ---------- WhatsApp: sirf wahi products bhejo jinka stock hai (count > 0) ---------- */
+  function waText(){
+    var rows = D.items.filter(function(x){ return x.q > 0; }), t = 0;
+    var lines = ['*' + ttl() + '*', 'Date: ' + new Date().toLocaleDateString('en-IN'), ''];
+    rows.forEach(function(x){ t += x.q; lines.push(x.n + (x.p ? ' - ' + x.p : '') + ' : *' + fmt(x.q) + '*'); });
+    lines.push('', '*Total: ' + fmt(t) + '* (' + rows.length + ' products)');
+    return { text: lines.join('\n'), n: rows.length };
+  }
+  function waDialog(){
+    var r = waText();
+    if (!r.n) return say('Kisi product ka stock nahi hai (sab 0 hai), bhejne ko kuch nahi.', true);
+    var w = openModal('<h3>💬 WhatsApp pe bhejo</h3><p class="sub">Sirf jin products ka stock hai wahi jayenge: <b>' + r.n + '</b> product (stock 0 wale nahi).</p>' +
+      '<div class="field"><label>WhatsApp number (optional)</label><input class="input" id="scWn" type="tel" inputmode="tel" placeholder="khali = WhatsApp me contact khud chuno"></div>' +
+      '<div class="field"><label>Message</label><textarea class="input" id="scWt" rows="8" style="font-size:13px"></textarea></div>' +
+      '<div class="foot"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok>💬 WhatsApp kholo</button></div>');
+    var ta = w.querySelector('#scWt'); ta.value = r.text;
+    try { var last = localStorage.getItem('ks_stk_wa'); if (last) w.querySelector('#scWn').value = last; } catch(e){}
+    w.querySelector('[data-x]').onclick = function(){ w.remove(); };
+    w.querySelector('[data-ok]').onclick = function(){
+      var no = w.querySelector('#scWn').value.replace(/\D/g, ''), msg = ta.value;
+      if (no && no.length === 10) no = '91' + no;
+      try { if (no) localStorage.setItem('ks_stk_wa', no); } catch(e){}
+      var url = 'https://wa.me/' + no + '?text=' + encodeURIComponent(msg);
+      if (url.length > 7000){
+        try { navigator.clipboard.writeText(msg); say('Message bahut bada hai — copy ho gaya, WhatsApp me paste karo.'); } catch(e){ say('Message bahut bada hai, PDF / Excel use karo.', true); }
+        url = 'https://wa.me/' + no;
+      }
+      w.remove(); window.open(url, '_blank');
+    };
+  }
   function rangeDialog(){
     var nums = D.items.map(function(x){ return /^\d+$/.test(x.n) ? +x.n : null; }).filter(function(n){ return n != null; });
     var a = nums.length ? Math.min.apply(null, nums) : 1, b = nums.length ? Math.max.apply(null, nums) : 36;
@@ -160,7 +207,7 @@
     var r = $('#stkRoot'); if (!r) return;
     var t = $('#scTitle'); if (t) t.oninput = function(){ D.title = t.value; save(); };
     var q = $('#scQ'); if (q) q.oninput = function(){ D.q = q.value; var l = $('#scList'); if (l){ var ids = shown(); l.innerHTML = ids.length ? ids.map(rowHtml).join('') : '<p class="sc-note">Koi item nahi mila.</p>'; bindRows(); } };
-    $('#scRange').onclick = rangeDialog; $('#scPdf').onclick = exportPdf; $('#scXl').onclick = exportXl;
+    $('#scRange').onclick = rangeDialog; $('#scPdf').onclick = exportPdf; $('#scXl').onclick = exportXl; $('#scWa').onclick = waDialog;
     $('#scEdit').onclick = function(){ D.edit = !D.edit; draw(); };
     var z = $('#scZero'); if (z) z.onclick = function(){ if (!confirm('Sab items ka count 0 kar dein? (naam bane rahenge)')) return; D.items.forEach(function(x){ x.q = 0; }); draw(); save(); };
     var ad = $('#scAdd'); if (ad) ad.onclick = function(){ D.items.push({ n:'New item', q:0 }); D.q = ''; draw(); save(); var e = r.querySelectorAll('[data-ren]'); if (e.length){ var l = e[e.length - 1]; l.focus(); l.select(); l.scrollIntoView({ block:'center' }); } };
@@ -172,6 +219,7 @@
     r.querySelectorAll('[data-m]').forEach(function(b){ b.onclick = function(){ bump(+b.dataset.m, -1); }; });
     r.querySelectorAll('[data-a]').forEach(function(inp){ inp.onkeydown = function(e){ if (e.key === 'Enter'){ e.preventDefault(); bump(+inp.dataset.a, 1); } }; });
     r.querySelectorAll('[data-set]').forEach(function(b){ b.onclick = function(){ setExact(+b.dataset.set); }; });
+    r.querySelectorAll('[data-nm]').forEach(function(b){ b.onclick = function(){ editName(+b.dataset.nm); }; });
     r.querySelectorAll('[data-ren]').forEach(function(inp){ inp.onchange = function(){ var v = inp.value.trim(); if (v) D.items[+inp.dataset.ren].n = v; else inp.value = D.items[+inp.dataset.ren].n; save(); }; });
     r.querySelectorAll('[data-pn]').forEach(function(inp){ inp.onchange = function(){ D.items[+inp.dataset.pn].p = inp.value.trim(); save(); }; });
     r.querySelectorAll('[data-del]').forEach(function(b){ b.onclick = function(){ var i = +b.dataset.del, x = D.items[i]; if (x.q && !confirm('"' + x.n + '" ka count ' + fmt(x.q) + ' hai. Delete karein?')) return; D.items.splice(i, 1); draw(); save(); }; });

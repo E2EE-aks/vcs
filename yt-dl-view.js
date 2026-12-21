@@ -74,6 +74,34 @@
     } catch(e){ G.err = e.message; G.state = ''; draw(); }
   }
 
+  /* ---------- a YouTube link was shared to the app (Share -> this app): ask Video / Audio and the quality, then download ---------- */
+  window.ytdlAsk = function(url, shared){
+    var kind = G.kind, qi = G.qi;
+    var w = openModal('<h3>📥 YouTube download</h3><p class="sub" style="word-break:break-word">' + esc((shared && shared.name) || url) + '</p>' +
+      '<div class="field"><label>Kya download karna hai?</label><div style="display:flex;gap:8px"><button type="button" class="btn" data-k="video" style="flex:1">🎬 Video</button><button type="button" class="btn ghost" data-k="audio" style="flex:1">🎵 Audio (MP3)</button></div></div>' +
+      '<div class="field"><label id="yaqL">Quality</label><select class="select" id="yaq"></select></div>' +
+      '<div class="foot"><button type="button" class="btn ghost" data-x>Cancel</button><button type="button" class="btn ghost" data-ln>🔗 Link me save</button><button type="button" class="btn" data-ok>⬇ Download</button></div>');
+    var sel = w.querySelector('#yaq');
+    function paint(){
+      var qs = kind === 'audio' ? AQ : VQ; if (qi >= qs.length) qi = 1;
+      sel.innerHTML = qs.map(function(q, i){ return '<option value="' + i + '"' + (i === qi ? ' selected' : '') + '>' + q + '</option>'; }).join('');
+      w.querySelectorAll('[data-k]').forEach(function(b){ b.classList.toggle('ghost', b.dataset.k !== kind); });
+      w.querySelector('#yaqL').textContent = kind === 'audio' ? 'Audio quality (MP3)' : 'Video quality';
+    }
+    paint();
+    w.querySelectorAll('[data-k]').forEach(function(b){ b.onclick = function(){ kind = b.dataset.k; paint(); }; });
+    sel.onchange = function(){ qi = Number(sel.value); };
+    w.querySelector('[data-x]').onclick = function(){ w.remove(); };
+    w.querySelector('[data-ln]').onclick = function(){
+      w.remove(); try { localStorage.setItem('ks_share', JSON.stringify({ name: (shared && shared.name) || '', link: url, at: Date.now() })); } catch(e){}
+      try { go('links'); setTimeout(function(){ var f = document.querySelector('#lnf'); if (!f) { try { linkForm(); f = document.querySelector('#lnf'); } catch(e){} } if (f){ if (f.elements.name) f.elements.name.value = (shared && shared.name) || ''; if (f.elements.link) f.elements.link.value = url; } try { localStorage.removeItem('ks_share'); } catch(e){} }, 350); } catch(e){}
+    };
+    w.querySelector('[data-ok]').onclick = function(){
+      G.url = url; G.kind = kind; G.qi = qi; G.err = ''; G.state = ''; G.job = ''; save(); w.remove();
+      go('ytdl'); setTimeout(start, 300);
+    };
+  };
+
   window.vYtdl = function(){ return '<div id="ytdlRoot"></div>'; };
   window.ytdlAfter = function(){
     draw();

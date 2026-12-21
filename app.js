@@ -763,6 +763,8 @@ function shareConsume(){
   let d = null;
   try { d = JSON.parse(localStorage.getItem('ks_share') || 'null'); localStorage.removeItem('ks_share'); } catch(e){}
   if (!d || Date.now() - d.at > 6 * 3600e3) return;
+  /* a YouTube link (song / video) was shared -> ask: video or audio, and which quality (YT Download tab) */
+  if (d.link && /(?:youtube\.com\/(?:watch|shorts|live)|youtu\.be\/)/i.test(d.link) && typeof window.ytdlAsk === 'function'){ window.ytdlAsk(d.link, d); return; }
   go('links');
   setTimeout(() => {
     try {

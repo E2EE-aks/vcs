@@ -88,6 +88,7 @@
     '.ct-search{margin-top:12px}',
     '.ct-row{padding:12px 0;border-top:1px solid var(--line)}',
     '.ct-top{display:flex;align-items:center;gap:10px;justify-content:space-between}',
+    '.ct-pn{font-weight:600;font-size:calc(13.5px*var(--fs));color:var(--muted);margin-top:2px}',
     '.ct-ins{font-weight:800;font-size:calc(16px*var(--fs));word-break:break-word}',
     '.ct-badge{display:inline-block;border-radius:999px;padding:3px 10px;font-weight:800;font-size:calc(11.5px*var(--fs));margin-left:8px;vertical-align:middle}',
     '.ct-badge.w{background:var(--good-soft);color:var(--good)}.ct-badge.o{background:var(--warn-soft);color:var(--warn,#d97706)}',
@@ -120,7 +121,7 @@
   function list(){
     var q = D.q.trim().toLowerCase();
     return D.items.filter(function(x){
-      return (D.f === 'all' || (D.f === 'with' ? hasQ(x.qw) : hasQ(x.qn))) && (!q || String(x.ins).toLowerCase().indexOf(q) >= 0 || String(x.note || '').toLowerCase().indexOf(q) >= 0);
+      return (D.f === 'all' || (D.f === 'with' ? hasQ(x.qw) : hasQ(x.qn))) && (!q || String(x.ins).toLowerCase().indexOf(q) >= 0 || String(x.pn || '').toLowerCase().indexOf(q) >= 0 || String(x.note || '').toLowerCase().indexOf(q) >= 0);
     }).sort(function(a, b){
       var A = String(a.ins).toLowerCase(), B = String(b.ins).toLowerCase(); if (A === B) return 0;
       var na = parseFloat(A), nb = parseFloat(B); if (isFinite(na) && isFinite(nb) && na !== nb) return na - nb; return A < B ? -1 : 1;
@@ -141,7 +142,7 @@
       return '<div class="ct-pic">' + (t ? '<img class="ct-th" data-p="' + esc(k) + '" src="' + esc(t) + '" alt="">' : '<div class="ct-th none">📷</div>') + esc(f.name) + '</div>';
     }).join('');
     var sets = !hasNum ? '' : (D.f === 'with' ? qblock(x, 'with') : D.f === 'without' ? qblock(x, 'without') : qblock(x, 'with') + qblock(x, 'without'));
-    return '<div class="ct-row"><div class="ct-top"><div class="ct-ins">' + esc(x.ins) + '</div>' +
+    return '<div class="ct-row"><div class="ct-top"><div class="ct-ins">' + esc(x.ins) + (x.pn ? '<div class="ct-pn">' + esc(x.pn) + '</div>' : '') + '</div>' +
       '<div class="ct-t"><button type="button" class="ct-ib" data-e="' + esc(x.id) + '" aria-label="Edit" title="Edit">✏️</button><button type="button" class="ct-ib" data-x="' + esc(x.id) + '" aria-label="Delete" title="Delete">🗑️</button></div></div>' +
       (pics ? '<div class="ct-pics">' + pics + '</div>' : '') + sets + (x.note ? '<div class="ct-note">📝 ' + esc(x.note) + '</div>' : '') + '</div>';
   }
@@ -150,12 +151,12 @@
     var L = list(), nw = D.items.filter(function(x){ return hasQ(x.qw); }).length, no = D.items.filter(function(x){ return hasQ(x.qn); }).length;
     var keepQ = $('#catQ', root), hadFocus = keepQ && document.activeElement === keepQ, pos = hadFocus ? keepQ.selectionStart : 0;
     var head = '<div class="card" style="margin-bottom:16px"><div class="ct-head"><div><h3>📒 Catalog</h3><div class="muted" style="font-size:calc(13px*var(--fs))">INS number, photo, Pic / Inner / Box / Carton — with & without scheme</div></div>' +
-      '<div class="ct-btns"><button type="button" class="btn soft sm" id="catXl">⬇ Excel</button><button type="button" class="btn soft sm" id="catPdf">⬇ PDF</button>' +
+      '<div class="ct-btns"><button type="button" class="btn soft sm" id="catNm">⬆ Names upload</button><button type="button" class="btn soft sm" id="catXl">⬇ Excel</button><button type="button" class="btn soft sm" id="catPdf">⬇ PDF</button>' +
       '<button type="button" class="ct-gear" id="catSet" aria-label="Settings" title="Options add / edit / delete">⚙️</button><button type="button" class="ct-plus" id="catAdd" aria-label="Add entry">+</button></div></div>' +
       (D.msg ? '<div class="ct-msg">' + esc(D.msg) + '</div>' : '') +
       '<div class="ct-tiles"><div class="ct-tile"><small>Total</small><b>' + D.items.length + '</b></div><div class="ct-tile"><small>With scheme</small><b>' + nw + '</b></div><div class="ct-tile"><small>Without scheme</small><b>' + no + '</b></div></div>' +
       '<div class="ct-chipbar">' + [['all', 'Sab'], ['with', '🎁 With Scheme'], ['without', 'Without Scheme']].map(function(c){ return '<button type="button" class="ct-chip' + (D.f === c[0] ? ' on' : '') + '" data-f="' + c[0] + '">' + c[1] + '</button>'; }).join('') + '</div>' +
-      '<input class="input ct-search" id="catQ" type="search" placeholder="INS number ya note search karo…" value="' + esc(D.q) + '" autocomplete="off"></div>';
+      '<input class="input ct-search" id="catQ" type="search" placeholder="INS number, product name ya note search karo…" value="' + esc(D.q) + '" autocomplete="off"></div>';
     if (!D.loaded){ root.innerHTML = head + '<div class="card muted" style="text-align:center">' + (D.err ? '⚠️ ' + esc(D.err) + ' <button class="btn sm soft" id="catRetry">Retry</button>' : 'Loading…') + '</div>'; return; }
     root.innerHTML = head + '<div class="card" style="margin-bottom:16px"><h3 style="margin-bottom:2px">' + esc(fLabel()) + ' (' + L.length + ')</h3>' +
       (L.length ? L.map(row).join('') : '<div class="muted" style="padding:12px 0">' + (D.items.length ? 'Is filter / search me koi entry nahi.' : 'Abhi koi entry nahi. + dabake pehli entry karo.') + '</div>') + '</div>';
@@ -167,6 +168,7 @@
       var t = e.target, b;
       if (t.closest('#catAdd')) return form('');
       if (t.closest('#catSet')) return settings();
+      if (t.closest('#catNm')) return namesUpload();
       if (t.closest('#catXl')) return exportXl();
       if (t.closest('#catPdf')) return exportPdf();
       if (t.closest('#catRetry')){ D.err = ''; return load(); }
@@ -196,6 +198,7 @@
     var w = openModal('<h3>' + (x ? '✏️ Entry edit karo' : '➕ Nayi catalog entry') + '</h3>' +
       '<form id="catF" autocomplete="off">' +
         '<div class="field"><label>INS number</label><input class="input" name="ins" maxlength="60" placeholder="e.g. 1024" value="' + esc(x ? x.ins : '') + '"></div>' +
+        '<div class="field"><label>Product name (optional)</label><input class="input" name="pn" maxlength="120" placeholder="e.g. Blue Cotton Shirt" value="' + esc(x ? x.pn || '' : '') + '"></div>' +
         photos + inputs +
         '<div class="field"><label>Note (optional)</label><input class="input" name="note" maxlength="200" placeholder="e.g. 10 pe 1 free" value="' + esc(x ? x.note || '' : '') + '"></div>' +
         '<div class="foot"><button type="button" class="btn ghost" data-no>Cancel</button><button type="submit" class="btn">Save</button></div>' +
@@ -228,7 +231,7 @@
       f.querySelectorAll('[data-qw]').forEach(function(i){ if (i.value.trim() !== '') qw[i.dataset.qw] = num(i.value); });
       f.querySelectorAll('[data-qn]').forEach(function(i){ if (i.value.trim() !== '') qn[i.dataset.qn] = num(i.value); });
       var it = x || { id:uid('c'), c:Date.now() }, oldPics = x ? JSON.stringify(x.pics || {}) : '{}';
-      it.ins = ins; delete it.scheme; delete it.q; it.qw = qw; it.qn = qn; it.note = E['note'].value.trim(); it.u = Date.now();
+      it.ins = ins; delete it.scheme; delete it.q; it.qw = qw; it.qn = qn; it.note = E['note'].value.trim(); it.pn = E['pn'].value.trim(); it.u = Date.now();
       it.pics = it.pics || {};
       Object.keys(PH).forEach(function(fid){ if (PH[fid] === 'clear') delete it.pics[fid]; else if (PH[fid]) it.pics[fid] = 1; });
       if (!x) D.items.push(it);
@@ -254,6 +257,106 @@
       D.items = D.items.filter(function(q){ return q.id !== id; }); D.msg = ''; draw();
       save().then(function(){ say('Entry delete ho gayi'); clearPhotos(keys); }).catch(function(e){ try { handleErr(e); } catch(z){} load(); });
     });
+  }
+
+  /* ---------- Names upload: INS number + product name (Excel / CSV file ya paste) ---------- */
+  function cellText(c){
+    if (c == null) return '';
+    if (typeof c === 'object'){
+      if (c.richText) return c.richText.map(function(r){ return r.text; }).join('');
+      if (c.text != null) return String(c.text);
+      if (c.result != null) return String(c.result);
+      if (c instanceof Date) return '';
+    }
+    return String(c);
+  }
+  function cleanIns(v){ v = String(v == null ? '' : v).trim(); return /^\d+\.0+$/.test(v) ? v.replace(/\.0+$/, '') : v; }
+  function csvRows(text){                                  // simple CSV / TSV / "ins - name" lines -> array of [a, b]
+    var rows = [];
+    String(text || '').replace(/\r\n?/g, '\n').split('\n').forEach(function(line){
+      if (!line.trim()) return;
+      var cols = [], cur = '', q = false, sep = line.indexOf('\t') >= 0 ? '\t' : ',';
+      for (var i = 0; i < line.length; i++){
+        var ch = line[i];
+        if (q){ if (ch === '"'){ if (line[i + 1] === '"'){ cur += '"'; i++; } else q = false; } else cur += ch; }
+        else if (ch === '"') q = true;
+        else if (ch === sep){ cols.push(cur); cur = ''; }
+        else cur += ch;
+      }
+      cols.push(cur);
+      if (cols.length < 2 && sep === ','){ var m = /^\s*(\S+)\s*[-:=]\s*(.+)$/.exec(line) || /^\s*(\S+)\s+(.+)$/.exec(line); if (m) cols = [m[1], m[2]]; }
+      rows.push(cols.map(function(c){ return c.trim(); }));
+    });
+    return rows;
+  }
+  function pairsFrom(rows){                                // rows -> [{ ins, pn }]; a header row (INS / Name) is detected, else column 1 = INS, column 2 = name
+    var ci = 0, cn = 1, start = 0;
+    if (rows.length){
+      var h = rows[0].map(function(c){ return String(c).toLowerCase(); }), a = -1, b = -1;
+      h.forEach(function(c, k){
+        if (a < 0 && /\bins\b|item\s*(no|code)|code|sku/.test(c)) a = k;
+        if (b < 0 && /name|product|description|naam/.test(c) && !/\bins\b/.test(c)) b = k;
+      });
+      if (a >= 0 && b >= 0 && a !== b){ ci = a; cn = b; start = 1; }
+      else if ((a >= 0 || b >= 0) && isNaN(parseFloat(rows[0][0]))) start = 1;
+    }
+    var out = [];
+    for (var i = start; i < rows.length; i++){
+      var ins = cleanIns(rows[i][ci]), pn = String(rows[i][cn] == null ? '' : rows[i][cn]).trim();
+      if (ins && pn) out.push({ ins:ins, pn:pn.slice(0, 120) });
+    }
+    return out;
+  }
+  function readSheet(file){
+    if (/\.(xlsx|xlsm)$/i.test(file.name)){
+      return needExcel().then(function(){ return file.arrayBuffer(); }).then(function(buf){
+        var wb = new window.ExcelJS.Workbook(); return wb.xlsx.load(buf);
+      }).then(function(wb){
+        var ws = wb.worksheets[0], rows = [];
+        if (!ws) return rows;
+        ws.eachRow({ includeEmpty:false }, function(r){ var a = []; for (var c = 1; c <= Math.max(2, r.cellCount); c++) a.push(cellText(r.getCell(c).value).trim()); rows.push(a); });
+        return rows;
+      });
+    }
+    if (/\.xls$/i.test(file.name)) return Promise.reject(new Error('Purani .xls file nahi chalegi. Excel me "Save as .xlsx" ya CSV karke upload karo.'));
+    return new Promise(function(res, rej){ var fr = new FileReader(); fr.onload = function(){ res(csvRows(fr.result)); }; fr.onerror = function(){ rej(new Error('File padh nahi paye.')); }; fr.readAsText(file); });
+  }
+  function namesUpload(){
+    var pairs = [];
+    var w = openModal('<h3>⬆ Product names upload</h3><p class="sub">INS number ke saath product ka naam upload karo. <b>Excel (.xlsx) ya CSV</b> file: pehla column = INS number, doosra column = product name (header row ho to bhi chalega). Ya neeche paste karo, ek line me ek: <i>1024, Blue Shirt</i></p>' +
+      '<div class="field"><button type="button" class="btn soft sm" id="cnPick">📁 File chuno</button><input type="file" id="cnFile" accept=".xlsx,.xlsm,.csv,.txt,.tsv,text/csv,text/plain" style="display:none"></div>' +
+      '<div class="field"><label>Ya yahan paste karo</label><textarea class="input" id="cnTxt" rows="5" placeholder="1024, Blue Cotton Shirt&#10;1025, Red Kurti"></textarea></div>' +
+      '<label style="display:flex;gap:8px;align-items:center;margin:6px 0"><input type="checkbox" id="cnNew"> Jo INS number catalog me nahi hain unki nayi entry bhi banao</label>' +
+      '<div class="muted" id="cnInfo" style="margin:6px 0"></div>' +
+      '<div class="foot"><button type="button" class="btn ghost" data-no>Cancel</button><button type="button" class="btn" id="cnGo" disabled>Apply</button></div>');
+    var info = $('#cnInfo', w), go = $('#cnGo', w), ta = $('#cnTxt', w), chk = $('#cnNew', w);
+    function stat(){
+      var by = {}; D.items.forEach(function(x){ by[String(x.ins).trim().toLowerCase()] = x; });
+      var seen = {}, m = 0, nw = 0; pairs.forEach(function(p){ var k = p.ins.toLowerCase(); if (seen[k]) return; seen[k] = 1; if (by[k]) m++; else nw++; });
+      info.innerHTML = pairs.length ? '✅ ' + pairs.length + ' naam mile — <b>' + m + '</b> catalog entry se match, <b>' + nw + '</b> naye INS number' + (nw && !chk.checked ? ' (tick karoge tabhi jodenge)' : '') : '';
+      go.disabled = !(m || (nw && chk.checked));
+    }
+    $('#cnPick', w).onclick = function(){ $('#cnFile', w).click(); };
+    $('#cnFile', w).onchange = function(){
+      var f = this.files && this.files[0]; this.value = ''; if (!f) return;
+      info.textContent = 'File padh rahe hain…';
+      readSheet(f).then(function(rows){ pairs = pairsFrom(rows); if (!pairs.length) { go.disabled = true; info.textContent = '⚠ File me INS number + naam wali koi row nahi mili.'; } else stat(); })
+        .catch(function(e){ pairs = []; go.disabled = true; info.textContent = '⚠ ' + ((e && e.message) || 'File nahi padh payi'); });
+    };
+    ta.oninput = function(){ pairs = pairsFrom(csvRows(ta.value)); stat(); };
+    chk.onchange = stat;
+    $('[data-no]', w).onclick = function(){ w.remove(); };
+    go.onclick = function(){
+      var by = {}, upd = 0, add = 0, oldI = JSON.stringify(D.items); D.items.forEach(function(x){ by[String(x.ins).trim().toLowerCase()] = x; });
+      pairs.forEach(function(p){
+        var k = p.ins.toLowerCase(), x = by[k];
+        if (x){ if (x.pn !== p.pn){ x.pn = p.pn; x.u = Date.now(); upd++; } }
+        else if (chk.checked && D.items.length < 1500){ x = { id:uid('c'), c:Date.now(), u:Date.now(), ins:p.ins, pn:p.pn, qw:{}, qn:{}, pics:{}, note:'' }; D.items.push(x); by[k] = x; add++; }
+      });
+      go.disabled = true;
+      save().then(function(){ w.remove(); D.msg = '⬆ Names upload: ' + upd + ' naam update, ' + add + ' nayi entry'; say('Names save ho gaye ✓'); draw(); })
+        .catch(function(er){ go.disabled = false; D.items = JSON.parse(oldI); try { handleErr(er); } catch(z){} });
+    };
   }
 
   /* ---------- settings: add / rename / delete / reorder options (Number ya Photo) ---------- */
@@ -335,15 +438,15 @@
       var nw = L.filter(function(x){ return hasQ(x.qw); }).length, no = L.filter(function(x){ return hasQ(x.qn); }).length;
       var y = pdfStart(P, 'Catalog', fLabel() + '   |   ' + L.length + ' entries   |   Generated ' + STAMP(), land ? 'l' : 'p', true);
       y = pdfBoxes(P, y, [{ label:'Entries', value:String(L.length) }, { label:'With scheme', value:String(nw), color:[22, 163, 74] }, { label:'Without scheme', value:String(no), color:[217, 119, 6] }]);
-      var cs = { 0:{ halign:'center', cellWidth:10 }, 1:{ halign:'left', fontStyle:'bold' } };
-      C.forEach(function(c, k){ cs[2 + k] = c.pic ? { cellWidth:17, halign:'center' } : { halign:'right' }; });
+      var cs = { 0:{ halign:'center', cellWidth:10 }, 1:{ halign:'left', fontStyle:'bold' }, 2:{ halign:'left' } };
+      C.forEach(function(c, k){ cs[3 + k] = c.pic ? { cellWidth:17, halign:'center' } : { halign:'right' }; });
       pdfTable(P, { startY:y,
-        head:[['#', 'INS number'].concat(C.map(function(c){ return PT(c.name); }), ['Note'])],
-        body:L.map(function(x, i){ return [i + 1, PT(x.ins)].concat(C.map(function(c){ if (c.pic) return ''; var v = cellVal(x, c); return v === '' ? '-' : fmt(v); }), [PT(x.note || '')]); }),
+        head:[['#', 'INS number', 'Product Name'].concat(C.map(function(c){ return PT(c.name); }), ['Note'])],
+        body:L.map(function(x, i){ return [i + 1, PT(x.ins), PT(x.pn || '')].concat(C.map(function(c){ if (c.pic) return ''; var v = cellVal(x, c); return v === '' ? '-' : fmt(v); }), [PT(x.note || '')]); }),
         columnStyles:cs, bodyStyles:anyPic ? { minCellHeight:15 } : {},
         didDrawCell:function(h){
-          if (h.section !== 'body' || h.column.index < 2 || h.column.index >= 2 + C.length) return;
-          var c = C[h.column.index - 2]; if (!c.pic) return;
+          if (h.section !== 'body' || h.column.index < 3 || h.column.index >= 3 + C.length) return;
+          var c = C[h.column.index - 3]; if (!c.pic) return;
           var t = thumbOf(L[h.row.index], c.f); if (t){ try { P.doc.addImage(t, 'JPEG', h.cell.x + 2.5, h.cell.y + 1.5, 12, 12); } catch(e){} }
         } });
       pdfFooter(P.doc); saveBlob('KS-catalog-' + (D.f === 'all' ? 'all' : D.f + '-scheme') + '-' + fileStamp() + '.pdf', P.doc.output('blob')); say('PDF ready ✔');
@@ -354,20 +457,21 @@
     say('Excel ban rahi hai…');
     needThumbs(L).then(needExcel).then(function(){
       var wb = new window.ExcelJS.Workbook(); wb.creator = 'KS'; wb.created = new Date();
-      var C = exCols(), n = C.length, cols = 3 + n;
-      var ws = xSheet(wb, 'Catalog', cols, [6, 22].concat(C.map(function(c){ return c.pic ? 12 : 15; }), [34]), 'KS — Catalog', fLabel() + '  |  ' + L.length + ' entries  |  Generated ' + STAMP(), 4);
-      xHead(ws, 4, ['#', 'INS number'].concat(C.map(function(c){ return c.name; }), ['Note']));
+      var C = exCols(), n = C.length, cols = 4 + n;
+      var ws = xSheet(wb, 'Catalog', cols, [6, 22, 30].concat(C.map(function(c){ return c.pic ? 12 : 15; }), [34]), 'KS — Catalog', fLabel() + '  |  ' + L.length + ' entries  |  Generated ' + STAMP(), 4);
+      xHead(ws, 4, ['#', 'INS number', 'Product Name'].concat(C.map(function(c){ return c.name; }), ['Note']));
       L.forEach(function(x, i){
         var r = ws.getRow(5 + i), z = i % 2 ? X.zebra : null, tall = false;
         xCell(r.getCell(1), i + 1, { h:'center', fill:z });
         xCell(r.getCell(2), x.ins, { h:'left', bold:true, fill:z, fmt:'@' });
+        xCell(r.getCell(3), x.pn || '', { h:'left', fill:z, wrap:true });
         C.forEach(function(c, k){
           if (c.pic){
-            xCell(r.getCell(3 + k), '', { fill:z }); var t = thumbOf(x, c.f);
-            if (t){ tall = true; try { var im = wb.addImage({ base64:t, extension:'jpeg' }); ws.addImage(im, { tl:{ col:2 + k + 0.12, row:4 + i + 0.1 }, ext:{ width:52, height:52 } }); } catch(e){} }
-          } else xCell(r.getCell(3 + k), cellVal(x, c), { h:'right', fill:z, fmt:'#,##0.###', color:c.st === 'w' ? X.good : 'FFD97706' });
+            xCell(r.getCell(4 + k), '', { fill:z }); var t = thumbOf(x, c.f);
+            if (t){ tall = true; try { var im = wb.addImage({ base64:t, extension:'jpeg' }); ws.addImage(im, { tl:{ col:3 + k + 0.12, row:4 + i + 0.1 }, ext:{ width:52, height:52 } }); } catch(e){} }
+          } else xCell(r.getCell(4 + k), cellVal(x, c), { h:'right', fill:z, fmt:'#,##0.###', color:c.st === 'w' ? X.good : 'FFD97706' });
         });
-        xCell(r.getCell(3 + n), x.note || '', { h:'left', fill:z, wrap:true });
+        xCell(r.getCell(4 + n), x.note || '', { h:'left', fill:z, wrap:true });
         if (tall) r.height = 44;
       });
       ws.autoFilter = { from:'A4', to:colLetter(cols) + (4 + L.length) };
