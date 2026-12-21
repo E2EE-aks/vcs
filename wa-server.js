@@ -2397,7 +2397,8 @@ module.exports = function makeWhatsApp(o) {
     }
     if (a === 'waSend') {
       const text = String(req.text || '').slice(0, 4000); if (!text.trim()) fail('Write a message first.');
-      const jid = toJid(req.to || req.chat);
+      let jid = bareJid(toJid(req.to || req.chat));
+      if (isLid(jid)) { const pn = pnOf(r, jid); if (pn) jid = pn; }          // a hidden (@lid) id with a known phone number -> send to the number
       await sendGuard(r, jid);
       let sent; try { sent = await r.sock.sendMessage(jid, { text }); } catch (e) { warn('WhatsApp send', e && e.message); fail('Could not send: ' + String((e && e.message) || e).slice(0, 120)); }
       const m = addMsg(uid, r, jid, Object.assign({}, sent, { key: Object.assign({}, sent && sent.key, { fromMe: true }), message: { conversation: text }, messageTimestamp: Math.floor(Date.now() / 1000), status: 2 }), false);

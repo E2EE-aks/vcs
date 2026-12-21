@@ -194,7 +194,17 @@
       if (!pick) return say('Pehle contact chuno.', true);
       var msg = ta.value.trim(); if (!msg) return say('Message khali hai.', true);
       ok.disabled = true; ok.textContent = 'Bhej rahe hain…';
-      api('waSend', { chat:pick, text:msg }).then(function(){
+      var it = list.filter(function(c){ return c.id === pick; })[0] || { id:pick }, cands = [];
+      var nd = String(it.number || '').replace(/\D/g, '');
+      if (!it.group && nd.length >= 8) cands.push(nd + '@s.whatsapp.net');            // the phone-number address works even when the chat id is a hidden (@lid) one
+      if (cands.indexOf(it.id) < 0) cands.push(it.id);
+      function trySend(k){
+        return api('waSend', { chat:cands[k], text:msg }).then(function(){ return cands[k]; }).catch(function(e){
+          if (k + 1 < cands.length && /bad-request|not-acceptable|invalid|jid/i.test((e && e.message) || '')) return new Promise(function(r){ setTimeout(r, 1300); }).then(function(){ return trySend(k + 1); });
+          throw e;
+        });
+      }
+      trySend(0).then(function(used){
         w.remove(); say('WhatsApp pe bhej diya ✓');
         try { go('whatsapp'); setTimeout(function(){ try { if (window.waOpen) window.waOpen(pick); } catch(z){} }, 1500); } catch(z){}
       }).catch(function(e){ ok.disabled = false; ok.textContent = '💬 Bhejo'; say((e && e.message) || 'Bhej nahi paye', true); });
