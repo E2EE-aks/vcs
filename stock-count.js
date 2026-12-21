@@ -2,6 +2,7 @@
    Jaise product number 1 se 36: har number ke aage  −  [number box]  +  — box me number likho aur + dabao to wo total me judta hai
    (box khali ho to +1 / −1). Har product ka apna Total dikhta hai, sabse neeche Grand Total (sabka total).
    "Range / list badlo" se 1–36 ko apni zarurat ke hisaab se badal sakte ho (jaise 1–50, ya A1–A20), naam bhi rename / naya item add / delete.
+   📒 "Catalogue se INS lo": catalogue ka INS chuno -> uske Box (ya Inner / Carton / Pic) me jitne shades likhe hain utne number (17-1 … 17-7) apne aap ban jate hain, har INS ka apna subtotal.
    Data: Code.gs ke actions stkGet / stkSave — har user ka apna data (phone aur laptop dono pe same). */
 (function(){
   'use strict';
@@ -20,11 +21,11 @@
   function num(v){ var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isFinite(n) ? n : 0; }
   function fmt(n){ return Number(n).toLocaleString('en-IN', { maximumFractionDigits:3 }); }
   function defItems(){ var a = []; for (var i = 1; i <= 36; i++) a.push({ n:String(i), q:0 }); return a; }
-  function clean(a){ return (Array.isArray(a) ? a : []).map(function(x){ return Array.isArray(x) ? { n:String(x[0]), q:num(x[1]), p:String(x[2] || '') } : null; }).filter(function(x){ return x && x.n !== ''; }); }
+  function clean(a){ return (Array.isArray(a) ? a : []).map(function(x){ return Array.isArray(x) ? { n:String(x[0]), q:num(x[1]), p:String(x[2] || ''), g:String(x[3] || '') } : null; }).filter(function(x){ return x && x.n !== ''; }); }
   function grand(){ var t = 0; D.items.forEach(function(x){ t += x.q; }); return t; }
 
   /* ---------- server (+ a copy on this phone so it opens instantly) ---------- */
-  function pack(){ return JSON.stringify({ v:1, title:D.title, items:D.items.map(function(x){ return x.p ? [x.n, x.q, x.p] : [x.n, x.q]; }) }); }
+  function pack(){ return JSON.stringify({ v:1, title:D.title, items:D.items.map(function(x){ return x.g ? [x.n, x.q, x.p || '', x.g] : x.p ? [x.n, x.q, x.p] : [x.n, x.q]; }) }); }
   function cache(){ try { localStorage.setItem(LS + '|' + userKey(), pack()); } catch(e){} }
   function apply(j){
     var o = {}; try { o = JSON.parse(j || '{}') || {}; } catch(e){ o = {}; }
@@ -76,6 +77,15 @@
     '#stkRoot .sc-st{font-size:12px;opacity:.65;margin-left:auto}',
     '#stkRoot .sc-edit{display:flex;gap:8px;align-items:center;flex:1}',
     '#stkRoot .sc-x{flex:none;width:38px;height:38px;border:0;border-radius:10px;background:#fbe8e6;color:#c8372d;font-size:15px;cursor:pointer}',
+    '#stkRoot .sc-gh{display:flex;align-items:center;gap:8px;padding:10px 12px;margin:10px 0 2px;border-radius:12px;background:rgba(91,61,245,.12)}',
+    '#stkRoot .sc-gh:first-child{margin-top:0}',
+    '#stkRoot .sc-gh .t{flex:1;min-width:0;font-weight:800;font-size:15px}',
+    '#stkRoot .sc-gh .t small{display:block;font-weight:600;font-size:11.5px;opacity:.65;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '#stkRoot .sc-gh .s{flex:none;font-weight:900;font-size:18px}',
+    '#stkRoot .sc-gh .sc-x{width:34px;height:34px}',
+    '#cpList .cp-r{display:flex;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid var(--line,#eee);cursor:pointer}',
+    '#cpList .cp-r.on{background:rgba(91,61,245,.16)}',
+    '#cpList .cp-r:first-child{border-top:0}',
     '@media(max-width:420px){#stkRoot .sc-pm{width:38px}#stkRoot input.sc-amt{width:54px}#stkRoot .sc-tot{font-size:18px;min-width:50px}}'
   ].join('\n');
   document.head.appendChild(css);
@@ -84,7 +94,21 @@
   function paintStatus(txt){ var e = $('#scSt'); if (e) e.textContent = D.err ? '⚠ ' + D.err : (txt || (D.busy ? 'Saving…' : 'Saved ✓')); }
   function shown(){
     var q = D.q.trim().toLowerCase(), out = [];
-    D.items.forEach(function(x, i){ if (!q || x.n.toLowerCase().indexOf(q) >= 0 || String(x.p || '').toLowerCase().indexOf(q) >= 0) out.push(i); });
+    D.items.forEach(function(x, i){ if (!q || x.n.toLowerCase().indexOf(q) >= 0 || String(x.p || '').toLowerCase().indexOf(q) >= 0 || String(x.g || '').toLowerCase() === q) out.push(i); });
+    return out;
+  }
+  function gTotal(g){ var t = 0; D.items.forEach(function(x){ if (x.g === g) t += x.q; }); return t; }
+  function gCount(g){ var c = 0; D.items.forEach(function(x){ if (x.g === g) c++; }); return c; }
+  function gHead(g){
+    var pn = ''; D.items.some(function(x){ if (x.g === g && x.p){ pn = x.p; return true; } return false; });
+    return '<div class="sc-gh"><div class="t">📒 INS ' + esc(g) + '<small>' + (pn ? esc(pn) + ' · ' : '') + gCount(g) + ' shades</small></div>' +
+      '<span class="s" data-gt="' + esc(g) + '">' + fmt(gTotal(g)) + '</span>' +
+      '<button class="sc-x" style="background:rgba(120,120,150,.15);color:inherit" data-gre="' + esc(g) + '" aria-label="Catalogue se dobara lo" title="Catalogue se shades dobara lo">🔄</button>' +
+      '<button class="sc-x" data-gdel="' + esc(g) + '" aria-label="INS hatao" title="Is INS ke sab shades hatao">🗑</button></div>';
+  }
+  function listHtml(ids){
+    var prev = '', out = '';
+    ids.forEach(function(i){ var g = D.items[i].g || ''; if (g && g !== prev) out += gHead(g); prev = g; out += rowHtml(i); });
     return out;
   }
   function rowHtml(i){
@@ -103,12 +127,12 @@
     root.innerHTML =
       '<div class="sc-card"><div class="sc-top"><input class="sc-in grow" id="scTitle" placeholder="Stock ka naam (optional) — jaise Godown A" value="' + esc(D.title) + '">' +
       '<input class="sc-in grow" id="scQ" placeholder="🔍 Number / naam dhundo" value="' + esc(D.q) + '"></div>' +
-      '<div class="sc-top" style="margin-top:10px"><button class="sc-btn gr" id="scRange">🔢 Range / list badlo</button>' +
+      '<div class="sc-top" style="margin-top:10px"><button class="sc-btn" id="scCat">📒 Catalogue se INS lo</button><button class="sc-btn gr" id="scRange">🔢 Range / list badlo</button>' +
       '<button class="sc-btn gr" id="scPdf">⬇ PDF</button><button class="sc-btn gr" id="scXl">⬇ Excel</button><button class="sc-btn gr" id="scWa">💬 WhatsApp</button>' +
       '<button class="sc-btn gr" id="scEdit">' + (D.edit ? '✔ Done' : '✏️ Edit items') + '</button>' +
       (D.edit ? '<button class="sc-btn gr" id="scAdd">＋ Item</button>' : '<button class="sc-btn rd" id="scZero">⟲ Sab 0 karo</button>') +
       '<span class="sc-st" id="scSt"></span></div></div>' +
-      '<div class="sc-card" id="scList">' + (ids.length ? ids.map(rowHtml).join('') : '<p class="sc-note">Koi item nahi mila.</p>') + '</div>' +
+      '<div class="sc-card" id="scList">' + (ids.length ? listHtml(ids) : '<p class="sc-note">Koi item nahi mila.</p>') + '</div>' +
       '<p class="sc-note">Box me number likho aur <b>+</b> dabao (khali ho to 1 judega). <b>−</b> se kam hota hai. Total par tap karke seedha exact total bhi daal sakte ho.</p>' +
       '<div class="sc-grand"><span>GRAND TOTAL · ' + D.items.length + ' items</span><b id="scGrand">' + fmt(grand()) + '</b></div>';
     bind(); paintStatus();
@@ -117,6 +141,8 @@
   function refreshRow(i){
     var t = $('#scT' + i); if (t) t.textContent = fmt(D.items[i].q);
     var g = $('#scGrand'); if (g) g.textContent = fmt(grand());
+    var gk = D.items[i] && D.items[i].g;
+    if (gk) document.querySelectorAll('#stkRoot [data-gt]').forEach(function(e){ if (e.dataset.gt === gk) e.textContent = fmt(gTotal(gk)); });
   }
 
   /* ---------- actions ---------- */
@@ -210,6 +236,81 @@
       }).catch(function(e){ ok.disabled = false; ok.textContent = '💬 Bhejo'; say((e && e.message) || 'Bhej nahi paye', true); });
     };
   }
+  /* ---------- Catalogue se INS: Box / Inner / Carton / Pic ki quantity = shades ki ginti -> utne number ---------- */
+  var CP = 'ks_stkcat_pref';
+  function catLoad(){
+    return api('catGet', {}).then(function(r){
+      var o = {}; try { o = JSON.parse((r && r.data) || '{}') || {}; } catch(e){ o = {}; }
+      var fl = (Array.isArray(o.fields) && o.fields.length ? o.fields : [{ id:'pic', name:'Pic', t:'num' }, { id:'inner', name:'Inner', t:'num' }, { id:'box', name:'Box', t:'num' }, { id:'carton', name:'Carton', t:'num' }])
+        .filter(function(f){ return f && f.id && f.name && f.t !== 'pic'; });
+      var its = (Array.isArray(o.items) ? o.items : []).filter(function(x){ return x && x.ins !== undefined && x.ins !== ''; });
+      its.sort(function(a, b){ var A = String(a.ins), B = String(b.ins), na = parseFloat(A), nb = parseFloat(B); if (isFinite(na) && isFinite(nb) && na !== nb) return na - nb; return A.toLowerCase() < B.toLowerCase() ? -1 : 1; });
+      return { fields:fl, items:its };
+    });
+  }
+  function catQty(x, fid, sch){ var o = (sch === 'without' ? x.qn : x.qw) || {}; return o[fid] === undefined ? 0 : Math.floor(num(o[fid])); }
+  function buildGroup(ins, pn, n){
+    var old = {}; D.items.forEach(function(x){ if (x.g === ins) old[x.n] = x.q; });
+    var rows = []; for (var k = 1; k <= n; k++){ var nm = ins + '-' + k; rows.push({ n:nm, q:old[nm] || 0, p:pn || '', g:ins }); }
+    var at = -1; D.items.forEach(function(x, i){ if (x.g === ins) at = i; });
+    var first = D.items.map(function(x){ return x.g === ins; }).indexOf(true);
+    var rest = D.items.filter(function(x){ return x.g !== ins; });
+    if (first >= 0){ var pos = D.items.slice(0, first).filter(function(x){ return x.g !== ins; }).length; rest.splice.apply(rest, [pos, 0].concat(rows)); D.items = rest; }
+    else D.items = rest.concat(rows);
+  }
+  function catDialog(preIns){
+    var pref = {}; try { pref = JSON.parse(localStorage.getItem(CP) || '{}') || {}; } catch(e){}
+    var w = openModal('<h3>📒 Catalogue se INS lo</h3><p class="sub">INS chuno — catalogue me jitni Box (ya jo option chuno) quantity likhi hai, utne shade-number apne aap ban jayenge (jaise Box 7 = 17-1 se 17-7).</p>' +
+      '<div class="field"><input class="input" id="cpQ" placeholder="🔍 INS number ya product naam dhundo" autocomplete="off"></div>' +
+      '<div id="cpList" style="max-height:220px;overflow:auto;border:1px solid var(--line,#ddd);border-radius:12px"><div class="muted" style="padding:12px">Catalogue load ho raha hai…</div></div>' +
+      '<div class="row2" style="margin-top:10px"><div class="field"><label>Kya ginna hai?</label><select class="input" id="cpF"></select></div>' +
+      '<div class="field"><label>Scheme</label><select class="input" id="cpS"><option value="with">🎁 With Scheme</option><option value="without">Without Scheme</option></select></div></div>' +
+      '<p class="sub" id="cpPrev" style="font-weight:700"></p>' +
+      '<div class="foot"><button class="btn ghost" data-x>Cancel</button><button class="btn" data-ok disabled>＋ Stock count me lao</button></div>');
+    var box = w.querySelector('#cpList'), selF = w.querySelector('#cpF'), selS = w.querySelector('#cpS'), prev = w.querySelector('#cpPrev'), ok = w.querySelector('[data-ok]'), q = w.querySelector('#cpQ');
+    var cat = null, pick = null;
+    w.querySelector('[data-x]').onclick = function(){ w.remove(); };
+    function cur(){ return pick ? { x:pick, n:catQty(pick, selF.value, selS.value) } : null; }
+    function showPrev(){
+      var c = cur();
+      if (!c){ prev.textContent = ''; ok.disabled = true; return; }
+      var fn = (cat.fields.filter(function(f){ return f.id === selF.value; })[0] || {}).name || '';
+      if (c.n < 1){ prev.textContent = 'INS ' + c.x.ins + ' me ' + fn + ' (' + (selS.value === 'with' ? 'With' : 'Without') + ' Scheme) ki quantity catalogue me nahi hai — dusra option / scheme chuno ya catalogue me bharo.'; ok.disabled = true; return; }
+      if (c.n > 200){ prev.textContent = fn + ' = ' + c.n + ' — bahut zyada (max 200).'; ok.disabled = true; return; }
+      prev.textContent = 'INS ' + c.x.ins + ' · ' + fn + ' = ' + c.n + ' → ' + c.n + ' number banenge (' + c.x.ins + '-1 … ' + c.x.ins + '-' + c.n + ')'; ok.disabled = false;
+    }
+    function paint(){
+      var f = q.value.trim().toLowerCase(), fid = selF.value, sch = selS.value;
+      var rows = cat.items.filter(function(x){ return !f || String(x.ins).toLowerCase().indexOf(f) >= 0 || String(x.pn || '').toLowerCase().indexOf(f) >= 0; }).slice(0, 80);
+      box.innerHTML = rows.length ? rows.map(function(x){
+        var n = catQty(x, fid, sch);
+        return '<div class="cp-r' + (pick && pick.id === x.id ? ' on' : '') + '" data-i="' + esc(x.id) + '"><span style="flex:1;min-width:0"><b>' + esc(x.ins) + '</b>' + (x.pn ? '<small style="display:block;opacity:.6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(x.pn) + '</small>' : '') + '</span><span style="font-weight:800">' + (n > 0 ? n : '–') + '</span></div>';
+      }).join('') : '<div class="muted" style="padding:12px">' + (cat.items.length ? 'Koi INS nahi mila.' : 'Catalogue khali hai — pehle Catalog tab me INS add karo.') + '</div>';
+    }
+    box.onclick = function(e){ var d = e.target.closest('[data-i]'); if (!d || !cat) return; pick = cat.items.filter(function(x){ return x.id === d.dataset.i; })[0] || null; paint(); showPrev(); };
+    q.oninput = paint;
+    selF.onchange = selS.onchange = function(){ try { localStorage.setItem(CP, JSON.stringify({ f:selF.value, s:selS.value })); } catch(e){} paint(); showPrev(); };
+    catLoad().then(function(c){
+      cat = c;
+      selF.innerHTML = c.fields.map(function(f){ return '<option value="' + esc(f.id) + '">' + esc(f.name) + '</option>'; }).join('');
+      var dflt = c.fields.filter(function(f){ return f.id === pref.f; })[0] || c.fields.filter(function(f){ return /box/i.test(f.name) || f.id === 'box'; })[0] || c.fields[0];
+      if (dflt) selF.value = dflt.id; if (pref.s) selS.value = pref.s;
+      if (preIns && typeof preIns === 'string'){ pick = c.items.filter(function(x){ return String(x.ins) === preIns; })[0] || null; if (pick){ q.value = preIns;
+        if (catQty(pick, selF.value, selS.value) < 1){ var o = selS.value === 'with' ? 'without' : 'with'; if (catQty(pick, selF.value, o) > 0) selS.value = o; } } }
+      paint(); showPrev();
+    }).catch(function(e){ box.innerHTML = '<div style="padding:12px">⚠ ' + esc((e && e.message) || 'Catalogue load nahi hua') + '</div>'; });
+    ok.onclick = function(){
+      var c = cur(); if (!c || c.n < 1 || c.n > 200) return;
+      var ins = String(c.x.ins), had = D.items.some(function(x){ return x.g === ins; });
+      var lost = D.items.filter(function(x){ return x.g === ins && x.q && parseInt(x.n.slice(ins.length + 1), 10) > c.n; });
+      if (lost.length && !confirm(lost.length + ' shade(s) ka count ' + c.n + ' se bahar hai aur hat jayega. Phir bhi karein?')) return;
+      if (!had && D.items.some(function(x){ return !x.g && x.n.indexOf(ins + '-') === 0; })) return say('Is naam ke items pehle se hain.', true);
+      buildGroup(ins, c.x.pn || '', c.n);
+      w.remove(); D.q = ''; draw(); save();
+      say('INS ' + ins + ': ' + c.n + ' number ban gaye ✓');
+      setTimeout(function(){ try { var g = document.querySelector('#stkRoot [data-gt="' + ins.replace(/"/g, '') + '"]'); if (g) g.scrollIntoView({ block:'start', behavior:'smooth' }); } catch(e){} }, 80);
+    };
+  }
   function rangeDialog(){
     var nums = D.items.map(function(x){ return /^\d+$/.test(x.n) ? +x.n : null; }).filter(function(n){ return n != null; });
     var a = nums.length ? Math.min.apply(null, nums) : 1, b = nums.length ? Math.max.apply(null, nums) : 36;
@@ -222,8 +323,9 @@
     w.querySelector('[data-ok]').onclick = function(){
       var f = Math.floor(num(w.querySelector('#scA').value)), t = Math.floor(num(w.querySelector('#scB').value)), p = w.querySelector('#scP').value.trim();
       if (t < f || t - f > 999) return say('Range sahi daalo (max 1000 items)', true);
-      var old = {}, oldP = {}; D.items.forEach(function(x){ old[x.n] = x.q; oldP[x.n] = x.p || ''; });
-      var next = []; for (var i = f; i <= t; i++){ var n = p + i; next.push({ n:n, q:old[n] || 0, p:oldP[n] || '' }); }
+      var old = {}, oldP = {}; D.items.forEach(function(x){ if (x.g) return; old[x.n] = x.q; oldP[x.n] = x.p || ''; });
+      var next = []; for (var i = f; i <= t; i++){ var n = p + i; if (D.items.some(function(x){ return x.g && x.n === n; })) continue; next.push({ n:n, q:old[n] || 0, p:oldP[n] || '' }); }
+      D.items.forEach(function(x){ if (x.g) next.push(x); });
       var lost = D.items.filter(function(x){ return x.q && !next.some(function(y){ return y.n === x.n; }); });
       var done = function(){ D.items = next; w.remove(); draw(); save(); say('List ban gayi: ' + (p + f) + ' se ' + (p + t)); };
       if (lost.length){ if (!confirm(lost.length + ' item(s) ka count is range me nahi hai (' + lost.map(function(x){ return x.n; }).slice(0, 8).join(', ') + '…). Phir bhi hata dein?')) return; }
@@ -233,8 +335,8 @@
   function bind(){
     var r = $('#stkRoot'); if (!r) return;
     var t = $('#scTitle'); if (t) t.oninput = function(){ D.title = t.value; save(); };
-    var q = $('#scQ'); if (q) q.oninput = function(){ D.q = q.value; var l = $('#scList'); if (l){ var ids = shown(); l.innerHTML = ids.length ? ids.map(rowHtml).join('') : '<p class="sc-note">Koi item nahi mila.</p>'; bindRows(); } };
-    $('#scRange').onclick = rangeDialog; $('#scPdf').onclick = exportPdf; $('#scXl').onclick = exportXl; $('#scWa').onclick = waDialog;
+    var q = $('#scQ'); if (q) q.oninput = function(){ D.q = q.value; var l = $('#scList'); if (l){ var ids = shown(); l.innerHTML = ids.length ? listHtml(ids) : '<p class="sc-note">Koi item nahi mila.</p>'; bindRows(); } };
+    $('#scRange').onclick = rangeDialog; $('#scCat').onclick = catDialog; $('#scPdf').onclick = exportPdf; $('#scXl').onclick = exportXl; $('#scWa').onclick = waDialog;
     $('#scEdit').onclick = function(){ D.edit = !D.edit; draw(); };
     var z = $('#scZero'); if (z) z.onclick = function(){ if (!confirm('Sab items ka count 0 kar dein? (naam bane rahenge)')) return; D.items.forEach(function(x){ x.q = 0; }); draw(); save(); };
     var ad = $('#scAdd'); if (ad) ad.onclick = function(){ D.items.push({ n:'New item', q:0 }); D.q = ''; draw(); save(); var e = r.querySelectorAll('[data-ren]'); if (e.length){ var l = e[e.length - 1]; l.focus(); l.select(); l.scrollIntoView({ block:'center' }); } };
@@ -249,6 +351,12 @@
     r.querySelectorAll('[data-nm]').forEach(function(b){ b.onclick = function(){ editName(+b.dataset.nm); }; });
     r.querySelectorAll('[data-ren]').forEach(function(inp){ inp.onchange = function(){ var v = inp.value.trim(); if (v) D.items[+inp.dataset.ren].n = v; else inp.value = D.items[+inp.dataset.ren].n; save(); }; });
     r.querySelectorAll('[data-pn]').forEach(function(inp){ inp.onchange = function(){ D.items[+inp.dataset.pn].p = inp.value.trim(); save(); }; });
+    r.querySelectorAll('[data-gre]').forEach(function(b){ b.onclick = function(){ catDialog(b.dataset.gre); }; });
+    r.querySelectorAll('[data-gdel]').forEach(function(b){ b.onclick = function(){
+      var g = b.dataset.gdel, tot = gTotal(g);
+      if (tot && !confirm('INS ' + g + ' ke shades ka total ' + fmt(tot) + ' hai. Sab hata dein?')) return;
+      D.items = D.items.filter(function(x){ return x.g !== g; }); draw(); save();
+    }; });
     r.querySelectorAll('[data-del]').forEach(function(b){ b.onclick = function(){ var i = +b.dataset.del, x = D.items[i]; if (x.q && !confirm('"' + x.n + '" ka count ' + fmt(x.q) + ' hai. Delete karein?')) return; D.items.splice(i, 1); draw(); save(); }; });
   }
 
