@@ -2397,10 +2397,23 @@ module.exports = function makeWhatsApp(o) {
     }
     if (a === 'waSend') {
       const text = String(req.text || '').slice(0, 4000); if (!text.trim()) fail('Write a message first.');
-      let jid = bareJid(toJid(req.to || req.chat));
-      if (isLid(jid)) { const pn = pnOf(r, jid); if (pn) jid = pn; }          // a hidden (@lid) id with a known phone number -> send to the number
-      await sendGuard(r, jid);
-      let sent; try { sent = await r.sock.sendMessage(jid, { text }); } catch (e) { warn('WhatsApp send', e && e.message); fail('Could not send: ' + String((e && e.message) || e).slice(0, 120)); }
+      const given = bareJid(toJid(req.to || req.chat));
+      const cands = [given];                                                  // the address as given, then the phone-number form, then the hidden (@lid) form
+      const pn0 = pnOf(r, given); if (pn0 && cands.indexOf(pn0) < 0) cands.push(pn0);
+      try { if (pn0) r.lid.forEach((v, k) => { if (v === pn0 && cands.indexOf(k) < 0) cands.push(k); }); } catch (e) {}
+      await sendGuard(r, cands[0]);
+      let sent = null, jid = given, errs = [];
+      for (let i = 0; i < cands.length && !sent; i++) {
+        const c = cands[i];
+        for (let tr = 0; tr < 2 && !sent; tr++) {
+          try {
+            if (tr) { try { await r.sock.assertSessions([c], true); } catch (e) {} }   // 2nd try: refresh the encryption sessions with that contact
+            sent = await r.sock.sendMessage(c, { text }); jid = c;
+          } catch (e) { const why = String((e && e.message) || e).slice(0, 80); errs.push(c.split('@')[0].slice(-6) + '@' + (c.split('@')[1] || '').split('.')[0] + ': ' + why); warn('WhatsApp send', c + ' ' + why); if (!/bad-request|not-acceptable|invalid|session|prekey|no sessions/i.test(why)) tr = 9; }
+        }
+        if (!sent && i + 1 < cands.length) await new Promise(x => setTimeout(x, 1100));
+      }
+      if (!sent) fail('Could not send: ' + (errs.length ? errs.join(' | ') : 'unknown error').slice(0, 220));
       const m = addMsg(uid, r, jid, Object.assign({}, sent, { key: Object.assign({}, sent && sent.key, { fromMe: true }), message: { conversation: text }, messageTimestamp: Math.floor(Date.now() / 1000), status: 2 }), false);
       return { ok: true, jid, chat: chatView(uid, chatOf(r, jid)), msg: m ? msgView(uid, jid, m) : { id: String(Date.now()), out: true, at: Date.now(), kind: 'text', text, status: 'sent' } };
     }
