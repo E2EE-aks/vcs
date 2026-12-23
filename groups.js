@@ -8,16 +8,19 @@
 
   /* ---------- the groups (edit here to change the menu) ---------- */
   var GROUPS = [
-    { id: 'today', lb: 'Aaj',   ic: 'sun',    items: [['dashboard', 'Dashboard'], ['stockcount', 'Stock Count'], ['panel', 'Panel'], ['everyday', 'Everyday Task'], ['timetable', 'Time Table'], ['attendance', 'Attendance'], ['records', 'Records']] },
-    { id: 'work',  lb: 'Kaam',  ic: 'case',   items: [['work', 'Work'], ['catalog', 'Catalog'], ['vcs', 'VCS Complaint'], ['rack', 'Rack Mapping']] },
-    { id: 'money', lb: 'Paisa', ic: 'wallet', items: [['expenses', 'Expenses'], ['lic', 'LIC'], ['pay', 'Plans & Payments']] },
-    { id: 'talk',  lb: 'Baat',  ic: 'chat',   items: [['chat', 'Chat'], ['mail', 'Mail'], ['whatsapp', 'WhatsApp'], ['stocks', 'Stocks'], ['aitab', 'AI'], ['telegram', 'Telegram']] },
-    { id: 'vault', lb: 'Vault', ic: 'lock',   items: [['passwords', 'Passwords'], ['links', 'Links'], ['websites', 'Websites']] },
-    { id: 'tools', lb: 'Tools', ic: 'grid',   items: [['pic2pdf', 'Pic2PDF'], ['pdf2pics', 'PDF2Pics'], ['ftp', 'FTP'], ['statuses', 'Status Saver'], ['youtube', 'YouTube'], ['ytdl', 'YT Download']] },
-    { id: 'admin', lb: 'Admin', ic: 'shield', admin: true, items: [['logins', 'Logins'], ['deploy', 'Deploy'], ['updates', 'Updates'], ['version', 'Version'], ['config', 'Config'], ['settings', 'Settings']] }
+    { id: 'home', lb: 'Home', ic: 'sun', em: '🏠', items: [['dashboard', 'Dashboard'], ['panel', 'Panel']] },
+    { id: 'day', lb: 'Mera Din', ic: 'sun', em: '🗓️', items: [['attendance', 'Attendance'], ['timetable', 'Time Table'], ['everyday', 'Everyday Task'], ['records', 'Records']] },
+    { id: 'work', lb: 'Business', ic: 'case', em: '💼', items: [['work', 'Work'], ['vcs', 'VCS Complaint'], ['rack', 'Rack Mapping'], ['catalog', 'Catalog'], ['stockcount', 'Stock Count']] },
+    { id: 'money', lb: 'Paisa', ic: 'wallet', em: '💰', items: [['expenses', 'Expenses'], ['lic', 'LIC'], ['stocks', 'Stocks'], ['pay', 'Plans & Payments']] },
+    { id: 'talk', lb: 'Communication', ic: 'chat', em: '💬', items: [['chat', 'Chat'], ['whatsapp', 'WhatsApp'], ['telegram', 'Telegram'], ['mail', 'Mail']] },
+    { id: 'vault', lb: 'Saved', ic: 'lock', em: '🔐', items: [['passwords', 'Passwords'], ['links', 'Links'], ['websites', 'Websites']] },
+    { id: 'tools', lb: 'Tools', ic: 'grid', em: '🧰', items: [['aitab', 'AI'], ['pic2pdf', 'Pic2PDF'], ['pdf2pics', 'PDF2Pics'], ['ftp', 'FTP'], ['statuses', 'Status Saver'], ['youtube', 'YouTube'], ['ytdl', 'YT Download']] },
+    { id: 'admin', lb: 'Admin', ic: 'shield', em: '⚙️', admin: true, items: [['logins', 'Logins'], ['deploy', 'Deploy'], ['updates', 'Updates'], ['version', 'Version'], ['config', 'Config'], ['settings', 'Settings']] }
   ];
   var SV = function(p){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>'; };
   var ICON = {
+    star: SV('<path d="m12 3.5 2.6 5.3 5.9.9-4.3 4.1 1 5.800L12 16.9l-5.2 2.7 1-5.800-4.3-4.1 5.9-.9z"/>'),
+    user: SV('<circle cx="12" cy="8" r="4"/><path d="M4.500 20a7.500 6 0 0 1 15 0"/>'),
     sun: SV('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6"/>'),
     case: SV('<rect x="3" y="7.5" width="18" height="12" rx="2.5"/><path d="M9 7.5V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1.5M3 13h18"/>'),
     wallet: SV('<rect x="3" y="6.5" width="18" height="13" rx="2.5"/><path d="M3 10.5h18M16 15h2"/>'),
@@ -49,36 +52,88 @@
   }
   function groupOf(id){ for (var i = 0; i < GROUPS.length; i++) for (var j = 0; j < GROUPS[i].items.length; j++) if (GROUPS[i].items[j][0] === id) return GROUPS[i]; return null; }
 
-  /* ---------- last tab used in each group ---------- */
-  var LK = 'ks_grp_last';
-  function lastMap(){ try { var o = JSON.parse(localStorage.getItem(LK) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
-  function remember(g, id){ try { var o = lastMap(); if (o[g] === id) return; o[g] = id; localStorage.setItem(LK, JSON.stringify(o)); } catch (e) {} }
-
   /* ---------- go ---------- */
   function openItem(id){
     var m = me(); if (!m) return;
-    var g = groupOf(id); if (g) remember(g.id, id);
     if (id === 'deploy'){ try { DEP.tab = 'deploy'; } catch (e) {} go('deploy'); }
     else if ((id === 'version' || id === 'updates') && m.primary){ go('deploy'); if (typeof depTab === 'function') depTab(id); }
     else go(id);
     setTimeout(function(){ if (window.grpRedraw) grpRedraw(); }, 0);
   }
-  function openGroup(gid){
-    var g = GROUPS.filter(function(x){ return x.id === gid; })[0]; if (!g) return;
-    var list = itemsOf(g); if (!list.length) return;
-    var cur = curItem();
-    if (list.some(function(it){ return it[0] === cur; })){ window.scrollTo(0, 0); return; }   // already inside this group
-    var last = lastMap()[gid], pick = list.filter(function(it){ return it[0] === last; })[0] || list[0];
-    openItem(pick[0]);
-  }
-
-  /* ---------- the bars ---------- */
+    /* ---------- the bars ---------- */
   var bar = document.createElement('nav'); bar.id = 'grpBar'; bar.setAttribute('aria-label', 'Main');
   var tabs = document.createElement('div'); tabs.id = 'grpTabs'; tabs.className = 'hidden'; tabs.setAttribute('role', 'tablist');
   var top = document.createElement('div'); top.id = 'grpTop';          // sticky header: global search + sub-tabs
   top.appendChild(tabs);
   document.body.appendChild(bar);
   main.insertBefore(top, main.firstChild);
+
+  function load(k){ try { var a = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function save(k, a){ try { localStorage.setItem(k, JSON.stringify(a)); } catch (e) {} }
+  function uk(k){ var m = me() || {}; return k + '_' + (m.username || m.id || ''); }
+
+  var sheet = document.createElement('div'); sheet.id = 'grpAll'; sheet.className = 'hidden';
+  sheet.innerHTML = '<div class="ga-top"><input id="gaQ" type="search" placeholder="🔍 Option dhundo…" autocomplete="off"><button type="button" class="ga-x" aria-label="Close">✕</button></div><div class="ga-body"></div>';
+  document.body.appendChild(sheet);
+  var side = document.createElement('div'); side.id = 'grpSide'; nav.parentNode.insertBefore(side, nav);
+  var mode = 'all';
+
+  function byId(id){ var g = groupOf(id); if (!g || !avail(id) || (g.admin && (me() || {}).role !== 'admin')) return null; return g.items.filter(function(it){ return it[0] === id; })[0]; }
+  function listOf(k){ return load(uk(k)).map(byId).filter(Boolean); }
+  function tiles(list, fav){
+    return '<div class="ga-grid">' + list.map(function(it, i){
+      var on = fav.indexOf(it[0]) > -1;
+      return '<div class="ga-tile" style="--i:' + Math.min(i, 8) + '"><button type="button" class="ga-go" data-t="' + it[0] + '"><span class="ga-ic">' + iconHtml(it[0]) + '</span><span>' + esc(it[1]) + '</span></button>' +
+        '<button type="button" class="ga-star' + (on ? ' on' : '') + '" data-star="' + it[0] + '" aria-label="Favourite" aria-pressed="' + on + '">' + (on ? '★' : '☆') + '</button></div>';
+    }).join('') + '</div>';
+  }
+  function section(title, list, fav){ return list.length ? '<h4>' + title + '</h4>' + tiles(list, fav) : ''; }
+  function drawSheet(){
+    var q = $('#gaQ').value.trim().toLowerCase(), fav = load(uk('ks_fav')), h = '';
+    if (!q) h += section('⭐ Favourites', listOf('ks_fav'), fav);
+    if (mode === 'fav'){ if (!h) h = '<p class="ga-empty">Abhi koi favourite nahi. “Sab Options” me ☆ dabao.</p>'; }
+    else {
+      if (!q) h += section('🕘 Recent', listOf('ks_recent').slice(0, 4), fav);
+      visibleGroups().forEach(function(g){
+        h += section(g.em + ' ' + esc(g.lb), itemsOf(g).filter(function(it){ return !q || (it[1] + ' ' + g.lb).toLowerCase().indexOf(q) > -1; }), fav);
+      });
+    }
+    $('.ga-body', sheet).innerHTML = h || '<p class="ga-empty">Kuch nahi mila</p>';
+  }
+  function showSheet(m){ mode = m; $('#gaQ').value = ''; $('.ga-top input', sheet).style.visibility = m === 'fav' ? 'hidden' : ''; drawSheet(); sheet.classList.remove('hidden'); sheet.scrollTop = 0; lastBar = ''; draw(); }
+  function hideSheet(){ if (sheet.classList.contains('hidden')) return false; sheet.classList.add('hidden'); lastBar = ''; draw(); return true; }
+  sheet.addEventListener('input', function(){ sheet.classList.add('typing'); drawSheet(); });
+  sheet.addEventListener('click', function(e){
+    var st = e.target.closest('[data-star]');
+    if (st){
+      var id = st.dataset.star, f = load(uk('ks_fav')), i = f.indexOf(id);
+      if (i > -1) f.splice(i, 1); else if (f.length >= 6){ try { toast('Sirf 6 favourites rakh sakte ho', true); } catch (x) {} return; } else f.push(id);
+      var y = sheet.scrollTop; sheet.classList.add('typing'); save(uk('ks_fav'), f); drawSheet(); sheet.scrollTop = y; return;
+    }
+    if (e.target.closest('.ga-x')){ hideSheet(); return; }
+    var b = e.target.closest('[data-t]'); if (b){ hideSheet(); openItem(b.dataset.t); }
+  });
+  sheet.addEventListener('animationend', function(e){ if (e.target === sheet) sheet.classList.remove('typing'); });
+  var prevClose = window.bbCloseTop;
+  window.bbCloseTop = function(){ return hideSheet() || (prevClose ? prevClose() : false); };
+  document.addEventListener('keydown', function(e){ if (e.key === 'Escape') hideSheet(); });
+
+  /* computer: left sidebar with collapsible categories */
+  var lastSide = '';
+  function drawSide(cur){
+    var shut = load('ks_side_shut');
+    var h = visibleGroups().map(function(g){
+      var open = shut.indexOf(g.id) < 0;
+      return '<button type="button" class="gs-cat" data-c="' + g.id + '" aria-expanded="' + open + '">' + esc(g.lb) + '<i>›</i></button>' +
+        (open ? itemsOf(g).map(function(it){ return '<button type="button" class="gs-item' + (it[0] === cur ? ' on' : '') + '" data-t="' + it[0] + '"><span>' + iconHtml(it[0]) + '</span>' + esc(it[1]) + (it[0] === 'chat' ? chatBadge() : '') + '</button>'; }).join('') : '');
+    }).join('');
+    if (h !== lastSide){ side.innerHTML = h; lastSide = h; }
+  }
+  side.addEventListener('click', function(e){
+    var c = e.target.closest('[data-c]');
+    if (c){ var a = load('ks_side_shut'), i = a.indexOf(c.dataset.c); if (i > -1) a.splice(i, 1); else a.push(c.dataset.c); save('ks_side_shut', a); draw(); return; }
+    var b = e.target.closest('[data-t]'); if (b) openItem(b.dataset.t);
+  });
 
   function chatBadge(){
     var cb = $('#chatBadge'); if (!cb || cb.classList.contains('hidden')) return '';
@@ -91,11 +146,18 @@
   var lastBar = '', lastTabs = '';
   function draw(){
     var gs = visibleGroups(), cur = curItem(), cg = groupOf(cur), h = '', badge = chatBadge();
-    gs.forEach(function(g, k){
-      h += '<button type="button" style="--k:' + k + '" data-g="' + g.id + '" class="' + (cg && cg.id === g.id ? 'on' : '') + '"><span class="bi">' + ICON[g.ic] + (g.id === 'talk' ? badge : '') + '</span><small>' + esc(g.lb) + '</small></button>';
+    var open = sheet.classList.contains('hidden') ? '' : mode;
+    [['dashboard', 'Home', ICON.sun], ['fav', 'Favourites', ICON.star], ['all', 'Sab Options', ICON.grid], ['chat', 'Chat', ICON.chat], ['profile', 'Profile', ICON.user]].forEach(function(x, k){
+      var id = x[0];
+      if (!gs.length || (id === 'chat' && !avail('chat')) || (id === 'dashboard' && !avail('dashboard'))) return;
+      var on = open ? open === id : cur === id;
+      h += '<button type="button" style="--k:' + k + '" data-g="' + id + '" class="' + (on ? 'on' : '') + '"><span class="bi">' + x[2] + (id === 'chat' ? badge : '') + '</span><small>' + x[1] + '</small></button>';
     });
     if (h !== lastBar){ bar.innerHTML = h; lastBar = h; }
-    bar.dataset.n = gs.length;
+    bar.dataset.n = bar.children.length;
+    drawSide(cur);
+    var vw = $('#view'); if (vw && vw.dataset.ga !== cur){ vw.dataset.ga = cur; vw.classList.remove('ga-enter'); void vw.offsetWidth; vw.classList.add('ga-enter'); setTimeout(function(){ vw.classList.remove('ga-enter'); }, 260); }
+    if (cur && byId(cur)){ var rc = load(uk('ks_recent')); if (rc[0] !== cur) save(uk('ks_recent'), [cur].concat(rc.filter(function(x){ return x !== cur; })).slice(0, 6)); }
 
     var th = '', list = (cg && gs.indexOf(cg) > -1) ? itemsOf(cg) : [];
     if (list.length > 1) list.forEach(function(it){
@@ -146,7 +208,11 @@
   meBtn.addEventListener('contextmenu', function(e){ e.preventDefault(); });
   meBtn.addEventListener('click', function(){ if (lpFired){ lpFired = false; return; } if (typeof go === 'function') go('profile'); });
 
-  bar.addEventListener('click', function(e){ var b = e.target.closest('[data-g]'); if (b) openGroup(b.dataset.g); });
+  bar.addEventListener('click', function(e){
+    var b = e.target.closest('[data-g]'); if (!b) return; var id = b.dataset.g;
+    if (id === 'fav' || id === 'all'){ if (!sheet.classList.contains('hidden') && mode === id) hideSheet(); else showSheet(id); return; }
+    hideSheet(); if (id === 'profile') go('profile'); else openItem(id);
+  });
   tabs.addEventListener('click', function(e){ var b = e.target.closest('[data-t]'); if (b) openItem(b.dataset.t); });
 
   /* redraw when the menu, the page or the chat badge changes */
