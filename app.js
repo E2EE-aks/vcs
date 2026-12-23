@@ -1650,7 +1650,10 @@ function vDeployMain(){
       <div class="actions" style="margin-bottom:12px"><button class="btn" onclick="depZip()">⬇ Download whole website (ZIP)</button></div>
       <div class="field"><label>Or one file</label>
         <div style="display:flex;gap:8px"><select class="select" id="depDlSel" style="flex:1;min-width:0"><option value="">Choose a file…</option>${files.map(f => `<option value="${esc(f.path)}">${esc(f.path)}</option>`).join('')}</select>
-        <button class="btn soft" onclick="depDownload(document.getElementById('depDlSel').value)">⬇ Download</button></div></div></div>
+        <button class="btn soft" onclick="depDownload(document.getElementById('depDlSel').value)">⬇ Download</button></div></div>
+      <div class="field" style="margin-top:12px"><label>Function-wise (sirf us kaam ki files)</label>
+        <div style="display:flex;gap:8px"><select class="select" id="depFnSel" style="flex:1;min-width:0"><option value="">Choose a function…</option>${DEP_FN.map((f, i) => `<option value="${i}">${esc(f[0])}</option>`).join('')}</select>
+        <button class="btn soft" onclick="depFnDownload(document.getElementById('depFnSel').value)">⬇ Download</button></div></div></div>
     <div class="card" style="margin-bottom:16px"><h3>🕘 File history &amp; restore</h3>
       <div class="form-grid"><div class="field"><label>File</label><select class="select" id="depHSel"><option value="">Choose a file…</option>${fileOpts}</select></div></div>
       <div id="depHist">${DEP.hist ? (DEP.hist.map(c => commitRow(c, DEP.hpath)).join('') || '<div class="empty-state">No history for this file</div>') : '<div class="muted">Pick a file to see its older versions and bring one back.</div>'}</div></div>
@@ -1969,6 +1972,91 @@ async function depDownload(path){
 async function depZip(){
   toast('Preparing the ZIP…');
   try { const r = await api('deployZip'); saveBlob(r.name, new Blob([depFromB64(r.b64)], { type:'application/zip' })); toast('Downloaded ' + r.name); } catch(e){ handleErr(e); }
+}
+/* ---- function-wise download: whole files of that function + only its parts cut out of the big shared files ---- */
+/* [name, whole files, pattern matched against function names / section titles in app.js, server.js, Code.gs, style.css] */
+const DEP_FN = [
+  ['🗓️ Attendance', ['attendance-reminder.js','geo-attendance.js','KsGeoPlugin.java'], 'attend|^att|[a-z]Att|halfday|salary|holiday'],
+  ['💸 Expenses / Ledger', ['bank-parse.js'], 'expens|^exp[A-Z_]|ledger|^lg[A-Z]|^cat[A-Z]|category'],
+  ['🛠️ Work', [], '^work|[a-z]Work|VIEW: WORK'],
+  ['⏱️ Time Table', ['everyday-task.js'], 'time ?table|^tt[A-Z_]'],
+  ['📋 VCS Complaint', [], 'complaint|^vcs'],
+  ['📦 Rack Mapping', [], 'rack'],
+  ['🔑 Passwords', [], 'password|^pw[A-Z_]'],
+  ['🔗 Links / Share', [], 'links?\\b|^link|^lk[A-Z]|share'],
+  ['🛡️ LIC', ['lic-icon.png'], '^lic|[a-z]Lic|\\blic\\b|premium'],
+  ['💬 Chat', ['groups.js','groups.css'], 'chat|^msg|^cht|voice note'],
+  ['📞 Calls / Ludo', ['call.html','rtc-server.js','KsRingPlugin.java','ringtone.ogg'], '^call|[a-z]Call\\b|webrtc|ludo|^ld[A-Z]|caller|receiver'],
+  ['🟢 WhatsApp', ['wa-server.js','wa-view.js','wa-tools.js'], 'whatsapp|^wa[A-Z_]'],
+  ['✈️ Telegram', ['tg-server.js','tg-view.js'], 'telegram|^tg[A-Z_]'],
+  ['📈 Stock (market)', ['stock-server.js','stock-view.js'], 'stock(?!.?count)'],
+  ['🔢 Stock Count', ['stock-count.js'], 'stock.?count'],
+  ['🗂️ Catalog', ['catalog.js'], 'catalog'],
+  ['▶️ YT Download', ['yt-server.js','yt-dl-view.js','dl-server.js'], '^yt[A-Z_]|youtube'],
+  ['🌐 Websites', ['websites-view.js','sites-server.js'], 'website(?! files)|^sites?[A-Z_]'],
+  ['🧰 PDF tools', ['pic2pdf-view.js','pdf2pics-view.js','tools-server.js'], 'pic2pdf|pdf2pic'],
+  ['📁 FTP / Status / AI / Records', ['ftp-view.js','status-view.js','ai-view.js','records.js'], '^ftp|^status[A-Z]|^ai[A-Z]|^rec[A-Z]'],
+  ['📧 Mail', [], 'mail|gmail'],
+  ['💳 Plans & Payments', ['pay-qr.png'], 'payment|^pay|^plan|UPI|trial'],
+  ['🔐 Login / Users', ['login-custom.js'], 'login|^auth|^user|session|fingerprint|OTP'],
+  ['🏠 Dashboard / Search', ['search.js','panel.js'], 'dashboard|^dash'],
+  ['⚙️ Settings / Theme / Menu', ['theme-tab.js','bottom-bar.js','bottom-bar.css','quick-side.js','ks-extras.js','ks-extras.css','ui-plus.js'], 'setting|theme|sidebar|navigation'],
+  ['🚀 Deploy / Version / Updates', ['.github/workflows/build-apk.yml','native-push.js','fcm.js'], '^dep|^ver[A-Z_]|^upd|^rd[A-Z]|deploy|VIEW: VERSION|VIEW: UPDATES']
+];
+/* cut the matching top-level blocks out of a big file (with their line numbers) */
+function depCut(text, pattern){
+  const re = new RegExp(pattern, 'i'), nm = new RegExp(pattern), lines = text.split('\n'), out = [];
+  const start = /^(async function|function|const|let|var|class|window\.|\/\*|\.|#|@)|^ {2}(async )?function /;
+  let view = false, hit = false, from = 0, note = false;
+  const flush = to => { if (hit && to > from) out.push(`\n/* >>> lines ${from + 1}-${to} */\n` + lines.slice(from, to).join('\n')); };
+  lines.forEach((l, i) => {
+    if (!start.test(l)) return;
+    flush(i); from = i;
+    const head = l.startsWith('/*') ? (l + ' ' + (lines[i + 1] || '')) : '';
+    if (/VIEW:/.test(head)) view = re.test(head);
+    const id = (l.match(/(?:function|const|let|var|class)\s+([\w$]+)/) || [])[1];
+    const byName = id ? (nm.test(id) || re.test(id)) : re.test(head || l.split('{')[0]);
+    hit = view || byName || note;
+    note = !!head && !l.includes('*/') ? byName : !!head && byName;
+  });
+  flush(lines.length);
+  return out.join('\n');
+}
+/* tiny ZIP writer (no compression) */
+function depMakeZip(list){
+  const T = Array.from({ length:256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+  const parts = [], dir = []; let off = 0, dirLen = 0;
+  const head = (size, vals) => { const b = new Uint8Array(size), d = new DataView(b.buffer); let p = 0; vals.forEach(([n, v]) => { n === 2 ? d.setUint16(p, v, true) : d.setUint32(p, v, true); p += n; }); return b; };
+  list.forEach(([name, data]) => {
+    const n = new TextEncoder().encode(name); let c = 0xFFFFFFFF;
+    for (let i = 0; i < data.length; i++) c = T[(c ^ data[i]) & 255] ^ (c >>> 8);
+    c = (c ^ 0xFFFFFFFF) >>> 0;
+    const mid = [[2,20],[2,0x800],[2,0],[2,0],[2,33],[4,c],[4,data.length],[4,data.length],[2,n.length],[2,0]];
+    parts.push(head(30, [[4,0x04034b50], ...mid]), n, data);
+    dir.push(head(46, [[4,0x02014b50],[2,20], ...mid, [2,0],[2,0],[2,0],[4,0],[4,off]]), n);
+    off += 30 + n.length + data.length; dirLen += 46 + n.length;
+  });
+  return new Blob([...parts, ...dir, head(22, [[4,0x06054b50],[2,0],[2,0],[2,list.length],[2,list.length],[4,dirLen],[4,off],[2,0]])], { type:'application/zip' });
+}
+async function depFnDownload(i){
+  if (i === '' || i == null) return toast('Choose a function first', true);
+  const [label, own, pattern] = DEP_FN[i];
+  toast('Preparing ' + label + '…');
+  try {
+    const have = new Set((DEP.st.files || DEP.files || []).map(f => f.path));
+    const get = async path => depFromB64((await api('deployDownload', { path })).b64);
+    const list = [], missing = [];
+    for (const p of own){ try { list.push([p, await get(p)]); } catch(e){ if (!have.size || have.has(p)) missing.push(p); } }
+    for (const p of ['app.js', 'server.js', 'Code.gs', 'style.css']){
+      try { const cut = depCut(new TextDecoder().decode(await get(p)), pattern); if (cut) list.push(['parts/' + p + '.part.txt', new TextEncoder().encode(cut)]); }
+      catch(e){ missing.push(p); }
+    }
+    if (!list.length) return toast('No files found for this function', true);
+    list.push(['README.txt', new TextEncoder().encode(label + '\nFiles outside parts/ are complete files.\nparts/*.part.txt are only the matching pieces of big shared files (with line numbers). Do NOT upload parts/ in Deploy.\n' + (missing.length ? 'Could not download: ' + missing.join(', ') + '\n' : ''))]);
+    const name = label.replace(/[^\w]+/g, '-').replace(/^-|-$/g, '') + '-files.zip';
+    saveBlob(name, depMakeZip(list));
+    toast(missing.length ? 'Downloaded, but missing: ' + missing.join(', ') : 'Downloaded ' + name, !!missing.length);
+  } catch(e){ handleErr(e); }
 }
 async function depRestore(path, sha){
   const backend = depBackend(path);
