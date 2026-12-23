@@ -32,6 +32,8 @@
   function empty(t){ return '<div class="pn-e">' + esc(t) + '</div>'; }
   function loadingBox(t){ return '<div class="pn-e">' + esc(t || 'Load ho raha hai…') + '</div>'; }
 
+  function retry(k){ return '<div class="pn-e">Load nahi ho paya. <button type="button" class="pn-open" data-retry="' + k + '">Dobara try karein</button></div>'; }
+
   /* ---------- the sections ---------- */
   var SEC = [
     { id:'attendance', ic:'🗓️', lb:'Attendance', ok:function(){ return perm('att') && navOn('attendance'); }, html:function(){
@@ -68,13 +70,13 @@
     { id:'lic', ic:'🛡️', lb:'LIC', ok:function(){ return perm('lic') && navOn('lic'); }, html:function(){
       var all = S.d.lic || [], now = Date.now(), r7 = 0, r30 = 0, mat = 0, done = 0, tot = 0, soon = [];
       all.forEach(function(x){
-        tot += Number(x.amount) || 0;
+        if (!x.endDate || new Date(x.endDate + 'T23:59:59').getTime() > now) tot += licYearly(x);
         if (x.endDate){ var e = new Date(x.endDate + 'T23:59:59').getTime(); if (e <= now) done++; else if (e - now <= 30 * 86400000) mat++; }
         var rn = licRenewInfo(x); if (rn.due){ if (rn.days <= 7) r7++; if (rn.days <= 30){ r30++; soon.push({ x:x, rn:rn }); } }
       });
       soon.sort(function(a, b){ return a.rn.days - b.rn.days; });
       return head('🛡️', 'LIC', 'lic') + '<div class="pn-g">' + tile('Policies', all.length) + tile('Renewal ≤7 din', r7, r7 ? 'bad' : '') + tile('Renewal ≤30 din', r30, r30 ? 'warn' : '') +
-        tile('Maturing ≤30 din', mat, mat ? 'warn' : '') + tile('Matured', done) + tile('Premium total', inr(tot)) + '</div>' +
+        tile('Maturing ≤30 din', mat, mat ? 'warn' : '') + tile('Matured', done) + tile('Saalana premium', inr(tot), '', 'chalu policies') + '</div>' +
         (soon.length ? '<div class="pn-sub">Jaldi due</div>' + rows(soon.slice(0, 5).map(function(o){ return row(esc(o.x.name || o.x.policyNo || 'Policy') + (o.x.amount ? ' · ' + inr(o.x.amount) : ''), esc(o.rn.text)); })) : '');
     } },
     { id:'vcs', ic:'📋', lb:'VCS', ok:function(){ return perm('vcs') && navOn('vcs'); }, html:function(){
@@ -85,6 +87,7 @@
     } },
     { id:'records', ic:'🧾', lb:'Records', ok:function(){ return navOn('records'); }, html:function(){
       loadRec(); var R = D.rec; if (!R) return head('🧾', 'Records', 'records') + loadingBox();
+      if (R.err) return head('🧾', 'Records', 'records') + retry('rec');
       var t = today(), n = dayN(t), items = R.items || [], exp = items.filter(function(x){ return x.cat !== 'petrol' && x.exp; }).map(function(x){ return { x:x, d:dayN(x.exp) - n }; }).filter(function(o){ return !isNaN(o.d); }).sort(function(a, b){ return a.d - b.d; });
       var live = exp.filter(function(o){ return o.d >= 0; }), gone = exp.filter(function(o){ return o.d < 0; }), soon = live.filter(function(o){ return o.d <= 7; });
       var fills = items.filter(function(x){ return x.cat === 'petrol'; });
@@ -93,6 +96,7 @@
     } },
     { id:'everyday', ic:'✅', lb:'Everyday', ok:function(){ return navOn('everyday'); }, html:function(){
       loadEv(); var E = D.ev; if (!E) return head('✅', 'Everyday Task', 'everyday') + loadingBox();
+      if (E.err) return head('✅', 'Everyday Task', 'everyday') + retry('ev');
       var t = today(), h = E.hist[t] || {}, ans = Object.keys(h).length, yes = Object.keys(h).filter(function(k){ return h[k] === 'y' || h[k] === 'yes' || h[k] === 1 || h[k] === true; }).length;
       return head('✅', 'Everyday Task', 'everyday') + '<div class="pn-g">' + tile('Total tasks', E.tasks.length) + tile('Aaj jawab diya', ans, ans ? 'good' : '') + tile('Aaj Yes', yes, 'good') + tile('Aaj No', Math.max(0, ans - yes), ans - yes > 0 ? 'bad' : '') + '</div>';
     } },
@@ -117,7 +121,7 @@
   function loadRec(){
     if (D.rec || D.loadingRec || !ready()) return; D.loadingRec = true;
     api('recGet', {}).then(function(r){ var o = {}; try { o = JSON.parse(r.data || '{}') || {}; } catch(e){} D.rec = { items:Array.isArray(o.items) ? o.items : [] }; })
-      .catch(function(){ D.rec = { items:[] }; }).then(function(){ D.loadingRec = false; draw(); });
+      .catch(function(){ D.rec = { err:true }; }).then(function(){ D.loadingRec = false; draw(); });
   }
   function loadEv(){
     if (D.ev || D.loadingEv || !ready()) return; D.loadingEv = true;
@@ -126,7 +130,7 @@
       var t = []; try { t = JSON.parse(r.tasks || '[]'); if (!Array.isArray(t)) t = []; } catch(e){ t = []; }
       var h = {}; Object.keys(r.hist || {}).forEach(function(k){ try { var o = JSON.parse(r.hist[k] || '{}'); Object.keys(o).forEach(function(x){ h[x] = o[x]; }); } catch(e){} });
       D.ev = { tasks:t, hist:h };
-    }).catch(function(){ D.ev = { tasks:[], hist:{} }; }).then(function(){ D.loadingEv = false; draw(); });
+    }).catch(function(){ D.ev = { err:true }; }).then(function(){ D.loadingEv = false; draw(); });
   }
 
   /* ---------- styles ---------- */
@@ -167,14 +171,18 @@
     });
     var chips = '<button type="button" class="pn-c' + (f === 'all' ? ' on' : '') + '" data-f="all">📋 Sab</button>' +
       av.map(function(s){ return '<button type="button" class="pn-c' + (f === s.id ? ' on' : '') + '" data-f="' + s.id + '">' + s.ic + ' ' + esc(s.lb) + '</button>'; }).join('');
+    var html = '<div class="pn-body">' + body + '</div><div class="pn-bar" role="tablist" aria-label="Panel">' + chips + '</div>';
+    if (root.__h === html) return; root.__h = html;
     var keep = window.pageYOffset;
-    root.innerHTML = '<div class="pn-body">' + body + '</div><div class="pn-bar" role="tablist" aria-label="Panel">' + chips + '</div>';
+    root.innerHTML = html;
     try { window.scrollTo(0, keep); } catch(e){}
   }
   function bind(){
     var root = $('#pnRoot'); if (!root || root.__b) return; root.__b = 1;
     root.addEventListener('click', function(e){
-      var b = e.target.closest('[data-f]');
+      var b = e.target.closest('[data-retry]');
+      if (b){ D[b.dataset.retry] = null; draw(); return; }
+      b = e.target.closest('[data-f]');
       if (b){ D.f = b.dataset.f; try { localStorage.setItem(FK, D.f); } catch(x){} draw(); window.scrollTo(0, 0); return; }
       b = e.target.closest('[data-go]'); if (b){ try { go(b.dataset.go); } catch(x){} }
     });

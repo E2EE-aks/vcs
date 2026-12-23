@@ -3097,38 +3097,33 @@ function vDashboard(){
       <div style="margin-top:10px"><button class="btn ghost sm" onclick="go('work')">Open Work →</button></div></div>`;
 
   const body = (P.att === 'none' ? '' : attHtml) + (P.exp === 'none' ? '' : expHtml) + (P.work === 'none' ? '' : workHtml);
-  return dashSearchBox() + dashHello() + (body || `<div class="card"><div class="empty-state">No sections are enabled for your account. Please contact the admin.</div></div>`);
+  return dashSearchBox() + dashHello() + dashTodo() + (body || `<div class="card"><div class="empty-state">No sections are enabled for your account. Please contact the admin.</div></div>`);
 }
 /* ---------- Dashboard search: pages, settings, expenses, work, logins, links ---------- */
-function dashSearchBox(){
-  return `<div class="dsrch"><div class="set-search"><span aria-hidden="true">🔍</span><input id="dsQ" type="search" class="input" placeholder="Search anything…" autocomplete="off" oninput="dashSearch(this.value)"></div><div class="dsrch-res hidden" id="dsRes"></div></div>`;
+function dashSearchBox(){   // one search everywhere: opens the global search (search.js)
+  return `<button type="button" class="btn soft" style="width:100%;margin-bottom:14px;text-align:left" onclick="window.gsOpen&&gsOpen()">🔍 Search anything…</button>`;
 }
-function dashSearch(q){
-  const box = document.getElementById('dsRes'); if (!box) return;
-  q = (q || '').trim().toLowerCase();
-  if (!q){ box.classList.add('hidden'); box.innerHTML = ''; return; }
-  const words = q.split(/\s+/), hit = t => { t = String(t || '').toLowerCase(); return words.every(w => t.includes(w)); };
-  const groups = [], add = (title, rows) => { if (rows.length) groups.push([title, rows.slice(0, 8)]); };
-  const row = (ic, a, b, act) => `<button type="button" class="dsrch-r" onclick="${act}"><span class="dsrch-i">${ic === LIC_IMG ? ic : esc(ic)}</span><span class="dsrch-t"><b>${esc(a)}</b><small>${esc(b || '')}</small></span></button>`;
-  const pages = [];
-  document.querySelectorAll('#nav button[data-v]').forEach(b => {
-    if (b.classList.contains('hidden') || b.classList.contains('th-off') || b.classList.contains('ks-del')) return;
-    const v = b.dataset.v, t = TITLES[v] || [v, ''];
-    if (hit(t[0] + ' ' + t[1] + ' ' + v)) pages.push(row(icoOf(b), t[0], t[1], `go('${v}')`));
-  });
-  add('Pages', pages);
-  const sets = Object.keys(SET_DEF).filter(k => hit(SET_DEF[k][1] + ' ' + SET_DEF[k][2])).map(k => row(SET_DEF[k][0], SET_DEF[k][1], 'Settings · ' + SET_DEF[k][2], `go('profile');setOpen('${k}')`));
-  add('Settings', sets);
-  const D = S.d || {}, P = perms ? perms() : {};
-  if (P.exp !== 'none') add('Expenses', (D.expenses || []).filter(x => hit([x.date, x.category, x.note, x.amount].join(' '))).sort((a, b) => String(b.date).localeCompare(String(a.date)))
-    .map(x => row('💸', (x.category || '') + ' · ' + fm(x.amount), [fmtDateNice(x.date), x.note].filter(Boolean).join(' · '), `go('expenses')`)));
-  if (P.work !== 'none') add('Work', (D.work || []).filter(x => hit([x.date, x.name, x.product, x.number].join(' '))).sort((a, b) => String(b.date).localeCompare(String(a.date)))
-    .map(x => row('🛠️', x.name || '—', [fmtDateNice(x.date), x.product, x.number].filter(Boolean).join(' · '), `go('work')`)));
-  if (P.pw !== 'none') add('Passwords', (D.passwords || []).filter(x => hit([x.url, x.user].join(' '))).map(x => row('🔑', x.url || '—', x.user || '', `go('passwords')`)));
-  if (P.link !== 'none' && dnsAllows('links')) add('Links', (D.links || []).filter(x => hit([x.name, x.type, x.link].join(' '))).map(x => row('🔗', x.name || '—', [x.type, x.link].filter(Boolean).join(' · '), `go('links')`)));
-  box.classList.remove('hidden');
-  box.innerHTML = groups.length ? groups.map(g => `<div class="dsrch-g">${esc(g[0])}</div>${g[1].join('')}`).join('') : '<div class="empty-state">Nothing found</div>';
+
+/* "Aaj ke zaroori kaam" */
+function dashTodo(){
+  const P = perms(), now = new Date(), items = [], add = (ic, text, v) => items.push(`<div class="tdrow"><div class="tdl"><b>${ic} ${esc(text)}</b></div><button class="btn ghost sm" onclick="go('${v}')">Open →</button></div>`);
+  const navOk = v => { const b = document.querySelector('#nav button[data-v="' + v + '"]'); return !!b && !b.classList.contains('hidden') && !b.classList.contains('th-off'); };
+  if (P.att !== 'none' && now.getFullYear() === +cfg().year && !(S.d.attendance[now.getMonth()+1] || {})[now.getDate()]) add('🗓️', 'Aaj ki attendance mark nahi hui', 'attendance');
+  if (P.lic !== 'none' && navOk('lic')){ const n = (S.d.lic || []).filter(x => { const r = licRenewInfo(x); return r.due && r.days >= 0 && r.days <= 7; }).length; if (n) add('🛡️', n + ' LIC renewal 7 din me due', 'lic'); }
+  if (P.vcs !== 'none' && navOk('vcs')){ const n = (S.d.vcs || []).filter(x => x.status !== 'Closed').length; if (n) add('📋', n + ' complaint abhi band nahi hui', 'vcs'); }
+  if (navOk('records')){
+    const key = String((S.me || {}).username || '') + '|' + String(S.as || ''), R = S.dashRec;
+    if (!R || R.key !== key || (!R.busy && Date.now() - R.at > 300000)){
+      const c = S.dashRec = { key, busy:true, at:0, n:0, err:false };
+      api('recGet', {}).then(r => { const day = 86400000, t = Date.parse(todayISO());
+        c.n = (JSON.parse(r.data || '{}').items || []).filter(x => { const d = (Date.parse(x.exp) - t) / day; return x.cat !== 'petrol' && d >= 0 && d <= 7; }).length;
+      }).catch(() => { c.err = true; }).then(() => { c.busy = false; c.at = Date.now(); if (S.view === 'dashboard' && S.dashRec === c && (c.n || c.err)) render(); });
+    } else if (R.err) add('🧾', 'Records load nahi hue', 'records');
+    else if (R.n) add('🧾', R.n + ' record 7 din me expire', 'records');
+  }
+  return items.length ? `<div class="dsec"><span>📌 Aaj ke zaroori kaam</span></div><div class="card" style="margin-bottom:6px">${items.join('')}</div>` : '';
 }
+
 function dashHello(){
   const me = S.me || {}, now = new Date(), hr = now.getHours();
   const name = me.viewing ? (me.viewName || 'User') : (me.name || me.username || cfg().name || cfg().username || 'User');

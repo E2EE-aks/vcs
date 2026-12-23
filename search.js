@@ -52,7 +52,7 @@
           } }; });
     } },
     { k: 'exp', lb: 'Expenses', ic: '💸', gate: 'expenses', find: function(t){
-        return (S.d.expenses || []).filter(function(x){ return hit([x.note, x.category, x.amount, x.date, safe(function(){ return fmtDateNice(x.date); }, '')].join(' '), t); })
+        return (S.d.expenses || []).filter(passes).filter(function(x){ return hit([x.note, x.category, x.amount, x.date, safe(function(){ return fmtDateNice(x.date); }, '')].join(' '), t); })
           .sort(function(a, b){ return String(b.date).localeCompare(String(a.date)); }).map(function(x){
           var inc = safe(function(){ return catType(x.category) === 'Income'; }, false);
           return { title: x.note || x.category || 'Entry', sub: [safe(function(){ return fmtDateNice(x.date); }, x.date), x.category, (inc ? '+' : '−') + safe(function(){ return fm(x.amount); }, x.amount)].join(' · '), open: function(){
@@ -61,7 +61,7 @@
           } }; });
     } },
     { k: 'work', lb: 'Work', ic: '🛠️', gate: 'work', find: function(t){
-        return (S.d.work || []).filter(function(x){ return hit([x.name, x.product, x.number, x.sticker, x.desc, x.date].join(' '), t); })
+        return (S.d.work || []).filter(passes).filter(function(x){ return hit([x.name, x.product, x.number, x.sticker, x.desc, x.date].join(' '), t); })
           .sort(function(a, b){ return String(b.date).localeCompare(String(a.date)); }).map(function(x){
           return { title: x.name || x.product || 'Work entry', sub: [x.date, x.product, x.number].filter(Boolean).join(' · '), open: function(){
             S.wf = defaultWf(); S.wf.only = false; S.wf.q = x.name || x.product || x.number || x.sticker || ''; S.wy = +String(x.date).slice(0, 4) || S.wy; go('work');
@@ -82,6 +82,27 @@
         return out;
     } }
   ];
+
+  TYPES.push({ k: 'set', lb: 'Settings', ic: '⚙️', gate: 'profile', find: function(t){
+    return Object.keys(SET_DEF).filter(function(k){ return hit(SET_DEF[k][1] + ' ' + SET_DEF[k][2], t); }).map(function(k){
+      return { title: SET_DEF[k][1], sub: SET_DEF[k][2], open: function(){ go('profile'); setOpen(k); } }; });
+  } });
+
+  /* date / amount words: "aaj", "is mahine", "pichle mahine", "500 se upar", ">500", "500 se kam", "<500" */
+  var F = {};
+  function parse(q){
+    F = {}; var s = String(q || '').toLowerCase(), n = new Date();
+    function ym(back){ var d = new Date(n.getFullYear(), n.getMonth() - back, 1); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); }
+    s = s.replace(/pichh?le mahine|last month/, function(){ F.date = ym(1); return ' '; })
+      .replace(/is mahine|this month/, function(){ F.date = ym(0); return ' '; })
+      .replace(/\b(aaj|today)\b/, function(){ F.date = ym(0) + '-' + ('0' + n.getDate()).slice(-2); return ' '; })
+      .replace(/(?:>\s*₹?\s*(\d+)|₹?\s*(\d+)\s*se\s*(?:upar|zyada|jyada))/, function(m, a, b){ F.min = +(a || b); return ' '; })
+      .replace(/(?:<\s*₹?\s*(\d+)|₹?\s*(\d+)\s*se\s*(?:kam|niche|neeche))/, function(m, a, b){ F.max = +(a || b); return ' '; });
+    return T(s);
+  }
+  function passes(x){
+    return (!F.date || String(x.date || '').indexOf(F.date) === 0) && (F.min == null || +x.amount > F.min) && (F.max == null || +x.amount < F.max);
+  }
 
   /* ---------- UI ---------- */
   var pill = document.createElement('button'); pill.type = 'button'; pill.id = 'gsPill'; pill.setAttribute('aria-label', 'Search');
@@ -108,15 +129,16 @@
     return s;
   }
   function run(){
-    var q = inp.value, t = T(q);
-    if (!t.length){ results = []; var rc = recents();
-      body.innerHTML = '<div class="gs-hint">Type a name, complaint, task, expense, link or a chat name.<br><small>Passwords: only the website title is searched — never the password.</small></div>' +
+    var q = inp.value, t = parse(q), amt = F.min != null || F.max != null, filtered = amt || !!F.date;
+    if (!t.length && !filtered){ results = []; var rc = recents();
+      body.innerHTML = '<div class="gs-hint">Type a name, complaint, task, expense, link or a chat name.<br><small>Filter: aaj · is mahine · 500 se upar</small><br><small>Passwords: only the website title is searched — never the password.</small></div>' +
         (rc.length ? '<div class="gs-h">Recent</div><div class="gs-rec">' + rc.map(function(r){ return '<button type="button" data-rc="' + esc(r) + '">🕘 ' + esc(r) + '</button>'; }).join('') + '</div>' : '');
       return; }
     if (!haveData()){ body.innerHTML = '<div class="gs-hint">Data is still loading…</div>'; return; }
     results = []; var h = '', total = 0;
     TYPES.forEach(function(ty){
       if (ty.gate && !navOk(ty.gate)) return;
+      if (filtered && ty.k !== 'exp' && (amt || ty.k !== 'work')) return;
       var list = safe(function(){ return ty.find(t); }, []);
       if (!list.length) return;
       list.sort(function(a, b){ return rank(a.title, t) - rank(b.title, t); });
