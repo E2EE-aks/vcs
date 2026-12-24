@@ -2188,9 +2188,17 @@ function makeApp(store, env) {
 }
 
 async function sendMail(m, env) {
+  if (env.MAIL_URL && env.MAIL_KEY) {                              // HTTPS relay (Google Apps Script): works where SMTP ports are blocked
+    const t1 = Date.now();
+    try {
+      const r = await fetch(env.MAIL_URL, { method: 'POST', body: JSON.stringify({ key: env.MAIL_KEY, to: m.to, subject: m.subject, body: m.body, name: m.name || 'Attendance App' }), signal: AbortSignal.timeout(20000) });
+      const out = await r.text(); if (out.trim() !== 'OK') throw new Error('Mail relay: ' + out.slice(0, 100));
+      live.step('mail', 'Send e-mail (relay)', 200, Date.now() - t1, 'subject: ' + String(m.subject || '').slice(0, 60)); return;
+    } catch (e) { live.step('mail', 'Send e-mail (relay)', 0, Date.now() - t1, e.message, true); throw e; }
+  }
   if (!env.SMTP_USER || !env.SMTP_PASS) throw new Error('SMTP_USER / SMTP_PASS are not set on the server.');
   const nodemailer = require('nodemailer'), t0 = Date.now();
-  const t = nodemailer.createTransport({ service: 'gmail', auth: { user: env.SMTP_USER, pass: env.SMTP_PASS } });
+  const t = nodemailer.createTransport({ service: 'gmail', auth: { user: env.SMTP_USER, pass: env.SMTP_PASS }, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 20000 });   // never hang
   try { await t.sendMail({ from: '"' + (m.name || 'Attendance App') + '" <' + env.SMTP_USER + '>', to: m.to, subject: m.subject, text: m.body }); live.step('mail', 'Send e-mail (Gmail SMTP)', 250, Date.now() - t0, 'subject: ' + String(m.subject || '').slice(0, 60)); }
   catch (e) { live.step('mail', 'Send e-mail (Gmail SMTP)', 0, Date.now() - t0, e.message, true); throw e; }
 }
