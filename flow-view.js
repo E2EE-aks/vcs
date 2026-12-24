@@ -38,7 +38,7 @@
     var b = function(a, lb){ return '<button type="button" class="btn ghost sm" data-a="' + a + '" data-id="' + t.id + '">' + lb + '</button>'; };
     return '<div class="card" style="margin-top:10px"><b>' + esc(t.title) + '</b>' + (t.note ? '<div class="muted">' + esc(t.note) + '</div>' : '') +
       '<div class="muted">📲 ' + (t.userName ? esc(t.userName) + ' · ' : '') + esc(t.to || (F.d.cfg.to || F.d.def || 'number set nahi')) + '</div>' +
-      '<div class="muted">' + esc(when(t)) + ' · na hone par har ' + repLb(t.repeat) + '</div><div>' + state(t) + '</div>' + (h ? '<div class="muted" style="font-size:12px">' + h + '</div>' : '') +
+      '<div class="muted">' + esc(when(t)) + ' · na hone par har ' + repLb(t.repeat) + '</div><div>' + state(t) + '</div>' + (t.cyc && !t.cyc.done && t.cyc.why ? '<div class="muted">💬 ' + esc(t.cyc.why) + '</div>' : '') + (h ? '<div class="muted" style="font-size:12px">' + h + '</div>' : '') +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + (t.cyc && !t.cyc.done ? b('done', '✅ Ho gaya') : '') + b('edit', '✏️ Edit') + b('toggle', t.on ? '⏸ Band' : '▶️ Chalu') + b('del', '🗑') + '</div></div>';
   }
   function field(lb, html, id){ return '<label' + (id ? ' id="' + id + '"' : '') + ' style="display:block;margin-top:10px"><span class="muted">' + lb + '</span>' + html + '</label>'; }
@@ -73,10 +73,14 @@
       (d.wa ? '' : '<p style="color:#dc2626">⚠️ WhatsApp linked nahi hai. WhatsApp tab me QR scan karo, tabhi alert jayega.</p>') +
       (F.edit ? form() : '<button type="button" class="btn" data-a="add">＋ Naya task</button>') +
       (d.tasks.length ? d.tasks.map(card).join('') : '<p class="muted">Abhi koi task nahi hai.</p>') +
-      '<details class="card" style="margin-top:12px"><summary>⚙️ Alert number aur raat ka time</summary>' +
+      '<details class="card" style="margin-top:12px"><summary>⚙️ Settings</summary>' +
       field('WhatsApp number (khali = ' + esc(d.def || 'set nahi') + ')', '<input class="input" id="flTo" inputmode="tel" value="' + esc(c.to || '') + '">') +
       field('Reminder band: se', '<input type="time" class="input" id="flQf" value="' + esc(c.qFrom || '') + '">') +
       field('tak (khali = hamesha chalu)', '<input type="time" class="input" id="flQt" value="' + esc(c.qTo || '') + '">') +
+      '<label style="display:block;margin-top:10px"><input type="checkbox" id="flDoneN"' + (c.done === false ? '' : ' checked') + '> Task complete hone par mujhe batao</label>' +
+      field('Kitne reminder ke baad mujhe alert (0 = band)', '<input type="number" class="input" id="flEsc" min="0" max="20" value="' + (c.esc === undefined ? 3 : c.esc) + '">') +
+      field('Daily report ka time (khali = band)', '<input type="time" class="input" id="flSum" value="' + esc(c.sum === undefined ? '21:00' : c.sum) + '">') +
+      '<p class="muted">WhatsApp se task: <b>flow Niki report roz 10 baje</b></p>' +
       '<div style="display:flex;gap:8px;margin-top:10px"><button type="button" class="btn sm" data-a="cfg">Save</button><button type="button" class="btn ghost sm" data-a="test">Test message</button></div></details>');
     show();
   }
@@ -94,7 +98,7 @@
     if (a === 'save'){ F.edit = read(); return call({ action:'flowSave', task:F.edit }).then(function(j){ if (j){ F.edit = null; draw(); toast('Task save ho gaya'); } }); }
     if (a === 'toggle' || a === 'done') return call({ action: a === 'done' ? 'flowDone' : 'flowToggle', id:id }).then(draw);
     if (a === 'del') return confirmBox('Task delete karein?', t.title, 'Delete', true).then(function(y){ if (y) call({ action:'flowDelete', id:id }).then(draw); });
-    if (a === 'cfg') return call({ action:'flowCfg', cfg:{ to: el('flTo').value, qFrom: el('flQf').value, qTo: el('flQt').value } }).then(function(j){ if (j){ draw(); toast('Save ho gaya'); } });
+    if (a === 'cfg') return call({ action:'flowCfg', cfg:{ to: el('flTo').value, qFrom: el('flQf').value, qTo: el('flQt').value, done: el('flDoneN').checked, esc: el('flEsc').value, sum: el('flSum').value } }).then(function(j){ if (j){ draw(); toast('Save ho gaya'); } });
     if (a === 'test') return call({ action:'flowTest' }).then(function(j){ if (j) toast('Test message bhej diya: ' + j.to); });
   }
   window.flowOpen = function(){

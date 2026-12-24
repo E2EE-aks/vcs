@@ -1293,6 +1293,10 @@ module.exports = function makeWhatsApp(o) {
       text = await voxText(buf, au.mimetype, key);
     } catch (e) { warn('WhatsApp voice', e && e.message); if (!cur) return pass(); return say('❌ Voice samajh nahi paya: ' + botErr(e) + '\n\nDobara bolo ya type karo.'); }
     if (!text) { if (!cur) return pass(); return say('🎤 Awaaz saaf nahi aayi, dobara bolo.'); }
+    if (s.uid === 'ADMIN' && o.flow && (!cur || cur.step === 'menu') && /^\s*flow\b/i.test(text)) {   // "flow ... roz 10 baje" by voice
+      const self = !!(wm.key && wm.key.fromMe), out = await o.flow({ from: self ? s.number : String(pnOf(s, jid) || wm.key.senderPn || wm.key.remoteJidAlt || '').split('@')[0], text, self });
+      if (out) { await say('🎤 _Suna:_ ' + text); return say(out); }
+    }
     const cmd = (!cur || cur.step === 'menu') ? voxCommand(text) : null;
     if (!cur && !cmd) return pass();                                     // never let an ordinary voice note answer an approval / reply question
     await say('🎤 _Suna:_ ' + text);
@@ -2046,12 +2050,12 @@ module.exports = function makeWhatsApp(o) {
     try {
       const k = uid === 'ADMIN' && o.flow && wm && wm.key && wm.message && s.sock && s.status === 'open' ? kindText(wm.message) : null;
       const jid = k && wm.key.remoteJid;
-      if (k && k.kind === 'text' && /^\s*(1|2|yes|no|haan|han|nahi|done)\s*$/i.test(k.text || '') && /@(s\.whatsapp\.net|lid)$/.test(jid || '') && Date.now() - tsOf(wm.messageTimestamp) <= 120000) {
+      if (k && k.kind === 'text' && String(k.text || '').length <= 300 && /@(s\.whatsapp\.net|lid)$/.test(jid || '') && Date.now() - tsOf(wm.messageTimestamp) <= 120000) {
         const self = !!wm.key.fromMe;
         if (!self || ((await selfChat(s, wm)) && !(s.botSent && s.botSent.has(wm.key.id)) && tsOf(wm.messageTimestamp) >= (s.openAt || 0) - 2000)) {
           if (flowSeen.has(wm.key.id)) return;                                 // the same answer delivered twice
           const ci = (unwrap(wm.message).extendedTextMessage || {}).contextInfo, cur = botState.get(jid);
-          const out = await o.flow({ from: self ? s.number : String(pnOf(s, jid) || wm.key.senderPn || wm.key.remoteJidAlt || '').split('@')[0], text: k.text, quoted: ci && ci.stanzaId ? String(ci.stanzaId) : '', menuOpen: !!(cur && Date.now() - cur.at <= BOT_TTL) });
+          const out = await o.flow({ from: self ? s.number : String(pnOf(s, jid) || wm.key.senderPn || wm.key.remoteJidAlt || '').split('@')[0], text: k.text, quoted: ci && ci.stanzaId ? String(ci.stanzaId) : '', self, menuOpen: !!(cur && Date.now() - cur.at <= BOT_TTL) });
           if (out) { flowSeen.add(wm.key.id); if (flowSeen.size > 300) flowSeen.clear(); await s.sock.sendMessage(jid, { text: out }); return; }
         }
       }
