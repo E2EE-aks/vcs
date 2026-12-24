@@ -31,7 +31,7 @@ public class KsMetroPlugin extends Plugin {
 
   public static class MetroService extends Service implements LocationListener {
     static final int ID = 7711;
-    JSONArray path; LocationManager lm; PowerManager.WakeLock wl; Ringtone tone; boolean rang;
+    JSONArray path; LocationManager lm; PowerManager.WakeLock wl; Ringtone tone; boolean rang; final java.util.HashSet<Integer> told = new java.util.HashSet<>();
     final Handler h = new Handler(Looper.getMainLooper());
 
     @Override public IBinder onBind(Intent i) { return null; }
@@ -53,7 +53,7 @@ public class KsMetroPlugin extends Plugin {
     @Override public int onStartCommand(Intent i, int flags, int startId) {
       if (i == null || "stop".equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
       try {
-        path = new JSONArray(i.getStringExtra("path")); rang = false; running = true; text = "Location dhoond rahe hain…";
+        path = new JSONArray(i.getStringExtra("path")); rang = false; told.clear(); running = true; text = "Location dhoond rahe hain…";
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, note(text, "metro"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION); else startForeground(ID, note(text, "metro"));
         if (wl == null) { wl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ks:metro"); wl.acquire(3 * 60 * 60 * 1000L); }
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
@@ -83,6 +83,15 @@ public class KsMetroPlugin extends Plugin {
         double toEnd = dist(la, lo, end.getDouble(1), end.getDouble(2));
         if (rang) return;
         if (toEnd <= 500) { ring(end.getString(0)); return; }
+        for (int i = 1; i < n - 1; i++) {
+          JSONArray c = path.getJSONArray(i);
+          if (c.optInt(3) != 1 || told.contains(i) || dist(la, lo, c.getDouble(1), c.getDouble(2)) > 500) continue;
+          told.add(i);
+          Vibrator vb = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+          long[] pt = { 0, 600, 300, 600, 300, 600 };
+          if (Build.VERSION.SDK_INT >= 26) vb.vibrate(VibrationEffect.createWaveform(pt, -1), new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build()); else vb.vibrate(pt, -1);
+          android.widget.Toast.makeText(this, "Interchange: " + c.getString(0) + " par utro", android.widget.Toast.LENGTH_LONG).show();
+        }
         if (best > 2000) { show("Aap chune hue raaste se door ho. Start station check karo.", "metro"); return; }
         JSONArray s = path.getJSONArray(next);
         if (next < n - 1 && dist(la, lo, s.getDouble(1), s.getDouble(2)) < 150) s = path.getJSONArray(++next);

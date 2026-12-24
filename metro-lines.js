@@ -65,4 +65,11 @@
     m.addEventListener('change', draw); m.querySelector('#mlX').onclick = function(){ box.remove(); }; draw();
   };
   window.metroRoute = route;
+  window.metroHtml = html;
+  window.metroNames = function(){ return Object.keys(all).sort(); };
+  window.metroChanges = function(p){     // { raaste me station ka number : nayi line }
+    var out = {}, name = function(e){ return L[e.l].n.split(' (')[0]; };
+    p.forEach(function(e, i){ if (i && name(e) !== name(p[i-1])) out[i] = name(e); });
+    return out;
+  };
 })();
