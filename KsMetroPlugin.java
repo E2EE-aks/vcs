@@ -18,7 +18,8 @@ import org.json.JSONArray;
 public class KsMetroPlugin extends Plugin {
   static volatile String text = "";
   static volatile boolean running = false;
-  static volatile long arrivedAt = 0;
+  static volatile long arrivedAt = 0, speedAt = 0;
+  static volatile float speed = -1;
 
   @PluginMethod public void start(PluginCall call) {
     Context c = getContext();
@@ -29,7 +30,7 @@ public class KsMetroPlugin extends Plugin {
     catch (Exception e) { call.reject(e.getMessage()); }
   }
   @PluginMethod public void stop(PluginCall call) { getContext().stopService(new Intent(getContext(), MetroService.class)); call.resolve(); }
-  @PluginMethod public void status(PluginCall call) { JSObject o = new JSObject(); o.put("running", running); o.put("text", text); o.put("arrivedAt", getContext().getSharedPreferences("ks_metro", 0).getLong("arrivedAt", 0)); call.resolve(o); }
+  @PluginMethod public void status(PluginCall call) { JSObject o = new JSObject(); o.put("running", running); o.put("speed", System.currentTimeMillis() - speedAt < 15000 ? speed : -1f); o.put("text", text); o.put("arrivedAt", getContext().getSharedPreferences("ks_metro", 0).getLong("arrivedAt", 0)); call.resolve(o); }
 
   public static class MetroService extends Service implements LocationListener {
     static final int ID = 7711;
@@ -132,6 +133,7 @@ public class KsMetroPlugin extends Plugin {
     @Override public void onLocationChanged(Location l) {
       try {
         if (l.getAccuracy() > 300) return;
+        if (l.hasSpeed()) { speed = l.getSpeed(); speedAt = System.currentTimeMillis(); }
         double la = l.getLatitude(), lo = l.getLongitude(), best = 1e12; int next = 1, n = path.length();
         for (int i = 0; i + 1 < n; i++) {
           JSONArray a = path.getJSONArray(i), b = path.getJSONArray(i + 1);

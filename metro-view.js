@@ -38,6 +38,15 @@
       + '.mt-c #mtOut{margin:0;padding:6px 8px}.mt-c #mtOut div{display:inline;font-size:14px!important;margin-right:8px}'
       + '.mt-c #mtList{flex:1 1 0;min-height:60px;overflow-y:auto;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr 1fr;align-content:start;gap:3px 6px;font-size:11px}'
       + '.mt-c #mtList li{display:flex;align-items:center;gap:4px;line-height:1.2}.mt-c #mtList span{flex:none;width:9px;height:9px;border-radius:50%;border:2px solid;box-sizing:border-box}';
+    st.textContent += '.mt-c .mt-ban{position:relative;overflow:hidden;border-radius:16px;padding:8px 10px 0;color:#fff;background:linear-gradient(120deg,#1e1b4b,#7c3aed,#db2777,#1e1b4b);background-size:300% 100%;animation:mtSky 8s linear infinite}'
+      + '.mt-c .mt-top b{font-size:16px}.mt-c #mtX{border:0;border-radius:50%;width:28px;height:28px;background:rgba(255,255,255,.22);color:#fff;font-weight:800}'
+      + '.mt-c .mt-run{height:34px}.mt-c .mt-run svg{width:90px;bottom:0;left:-95px}.mt-c .mt-rail{height:5px;margin:0 -10px}'
+      + '.mt-dash{display:flex;gap:8px;align-items:stretch}.mt-spd{width:100px;text-align:center;border-radius:14px;padding:4px;background:#111827;color:#fff}.mt-spd svg{display:block;width:100%}.mt-spd path{fill:none;stroke-width:9;stroke-linecap:round}.mt-spd .bg{stroke:#374151}.mt-spd .fg{stroke:#22d3ee;stroke-linecap:butt!important;stroke-dasharray:0 100;transition:stroke-dasharray .8s}'
+      + '.mt-spd b{display:block;font-size:24px;line-height:1;margin-top:-20px}.mt-spd small{font-size:10px;color:#9ca3af}.mt-c #mtOut{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;align-items:center}'
+      + '.mt-c #mtGo{background:linear-gradient(90deg,#7c3aed,#db2777);border:0;box-shadow:0 4px 14px rgba(124,58,237,.4)}.mt-c .btn:active{transform:scale(.96)}'
+      + '.mt-c .cur{animation:mtPulse 1s ease-out infinite}.mt-c #mtList li{animation:mtIn .35s both}'
+      + '@keyframes mtSky{to{background-position:-300% 0}}@keyframes mtPulse{0%{box-shadow:0 0 0 0 currentColor}100%{box-shadow:0 0 0 8px transparent}}@keyframes mtIn{from{opacity:0;transform:translateY(8px)}}'
+      + '@media (prefers-reduced-motion:reduce){.mt-c,.mt-c *{animation:none!important}}';
     document.head.appendChild(st);
   })();
   /* station ki location OpenStreetMap se (ek baar, phir phone me save) */
@@ -65,16 +74,30 @@
     for (var i = 1; i < q.length - 1; i++) if (!q[i]){ var j = i; while (!q[j]) j++; var t = 1 / (j - i + 1); q[i] = [q[i-1][0] + (q[j][0]-q[i-1][0])*t, q[i-1][1] + (q[j][1]-q[i-1][1])*t]; }
     return q;
   }
-  var at = -1, COLS = [];
+  var at = -1, COLS = [], top = 0, stale = null, last = null;
+  /* GPS se speed (m/s); null = pata nahi */
+  function speed(v){
+    clearTimeout(stale);
+    if (v !== null && v * 3.6 > 140) return;
+    var kmh = v === null || v < 0 ? null : Math.round(v * 3.6);
+    if (kmh !== null){ top = Math.max(top, kmh); stale = setTimeout(function(){ speed(null); }, 15000); }
+    if (!el('mtKm')) return;
+    el('mtKm').textContent = kmh === null ? '--' : kmh;
+    el('mtTop').textContent = top ? 'km/h · max ' + top : 'km/h';
+    el('mtArc').style.strokeDasharray = Math.min(100, (kmh || 0) / 90 * 100) + ' 100';
+    var sec = (kmh === null ? 5 : kmh < 3 ? 12 : Math.max(1.4, 6 - kmh / 15)).toFixed(0) + 's', t = box.querySelector('.mt-run svg');
+    if (t && t.style.animationDuration !== sec) t.style.animationDuration = sec;
+  }
   function move(){
     var line = el('mtLine'); if (!line || !line.querySelector('.me')) return;
     var n = P.length - 1, t = el('mtOut').textContent, m = /(\d+) station baaki/.exec(t);
     if (/aane wala|aa gaya/i.test(t)) at = n; else if (m) at = Math.max(0, n - Number(m[1]));
     frac = at < 0 ? 0 : at / n;
     line.querySelector('.me').style.left = frac * 100 + '%';
-    [].forEach.call(line.querySelectorAll('i'), function(d, i){ d.style.background = i <= at ? COLS[i] : 'var(--card)'; });
+    [].forEach.call(line.querySelectorAll('i'), function(d, i){ d.style.background = i <= at ? COLS[i] : 'var(--card)'; d.className = at >= 0 && i === at + 1 ? 'cur' : ''; d.style.color = COLS[i]; });
     [].forEach.call(el('mtList').children, function(li, i){
       var d = li.firstChild; d.style.background = i <= at ? COLS[i] : 'transparent';
+      d.className = at >= 0 && i === at + 1 ? 'cur' : ''; d.style.color = COLS[i];
       li.style.fontWeight = i === at + 1 && at >= 0 || li.dataset.ch ? 800 : 400;
     });
   }
@@ -92,7 +115,7 @@
     el('mtPlan').innerHTML = '<b>' + n + ' stn · ' + changes.length + ' change</b><br>' + legs.map(function(g, i){
       return (i ? ' 🔁 <b>' + pl.names[changes[i - 1]] + '</b> → ' : '') + '<span style="border-bottom:3px solid ' + g.color + '">' + g.name + (g.dir ? ' (' + g.dir.replace(/ \(.*\)/, '') + ' side)' : '') + ' ' + g.n + '</span>';
     }).join('');
-    el('mtList').innerHTML = P.map(function(x, i){ return '<li data-ch="' + (pl.change[i] ? 1 : '') + '"><span style="border-color:' + COLS[i] + '"></span>' + (pl.change[i] ? '🔁 ' : '') + x + '</li>'; }).join('');
+    el('mtList').innerHTML = P.map(function(x, i){ return '<li data-ch="' + (pl.change[i] ? 1 : '') + '" style="animation-delay:' + i * 25 + 'ms"><span style="border-color:' + COLS[i] + '"></span>' + (pl.change[i] ? '🔁 ' : '') + x + '</li>'; }).join('');
     move();
   }
   function buzz(long){
@@ -104,17 +127,21 @@
     if (watch !== null) navigator.geolocation.clearWatch(watch); watch = null;
     try { navigator.vibrate(0); } catch(e){}
     if (lock){ lock.release().catch(function(){}); lock = null; }
-    show(msg || 'Band hai');
+    last = null; speed(null); show(msg || 'Band hai');
   }
   function wake(){ if (navigator.wakeLock && watch !== null) navigator.wakeLock.request('screen').then(function(l){ lock = l; }).catch(function(){}); }
   document.addEventListener('visibilitychange', function(){ if (!document.hidden) wake(); });
   function watchNative(){
-    clearInterval(poll); poll = setInterval(function(){ N.status().then(function(s){ show(String(s.running ? s.text : 'Band hai').replace(/\n/g, '<br>')); if (!s.running) clearInterval(poll); }); }, 2000);
+    clearInterval(poll); poll = setInterval(function(){ N.status().then(function(s){ speed(s.running && s.speed >= 0 ? s.speed : null); show(String(s.running ? s.text : 'Band hai').replace(/\n/g, '<br>')); if (!s.running) clearInterval(poll); }); }, 2000);
   }
   function web(pl, q){
     var n = q.length - 1, begun = false, prog = 0, hits = 0;
     watch = navigator.geolocation.watchPosition(function(g){
       var p = [g.coords.latitude, g.coords.longitude];
+      var s = g.coords.speed;
+      if ((s === null || isNaN(s)) && last && g.timestamp - last.t >= 2000 && g.coords.accuracy < 60) s = dist(last.p, p) / ((g.timestamp - last.t) / 1000);
+      if (!last || g.timestamp - last.t >= 2000) last = { p: p, t: g.timestamp };
+      speed(g.coords.accuracy > 300 || s === null || isNaN(s) ? null : s);
       if (g.coords.accuracy > 300) return show('📡 GPS kamzor hai (underground me aisa hota hai)');
       var best = 1e12, next = 1;
       for (var i = 0; i < n; i++){
@@ -145,7 +172,7 @@
   }
   function start(){
     var pl = plan(); if (!pl) return toast('Start aur End station chuno', true);
-    stop(); rung = {}; frac = 0; show('📡 Stations ki location la rahe hain…');
+    stop(); rung = {}; frac = 0; top = 0; show('📡 Stations ki location la rahe hain…');
     load([pl.from, pl.to].concat(Object.keys(pl.change).map(function(i){ return pl.names[i]; }))).then(function(){
       if (!pos(pl.from) || !pos(pl.to)) return show('❌ Station ki location nahi mili. Internet check karo.');
       return here().then(function(p){ begin(p ? fromHere(pl, p) : pl); });
@@ -179,10 +206,10 @@
     var c = get('ks_metro3'), names = window.metroNames();
     var opts = function(v){ return '<option value="">— Station chuno —</option>' + names.map(function(x){ return '<option' + (x === v ? ' selected' : '') + '>' + x + '</option>'; }).join(''); };
     var side = function(id, v, icon){ return '<div><input class="input" type="search" data-find="' + id + '" placeholder="' + icon + ' Search"><div></div><select class="input" id="' + id + '">' + opts(v) + '</select></div>'; };
-    box = openModal('<div class="mt-top"><b>🚇 Delhi Metro</b><button type="button" class="btn ghost sm" id="mtX">✕</button></div>' +
+    box = openModal('<div class="mt-ban"><div class="mt-top"><b>🚇 Delhi Metro</b><button type="button" id="mtX">✕</button></div><div class="mt-run">' + TRAIN + '</div><div class="mt-rail"></div></div>' +
       '<div class="mt-sel">' + side('mtFrom', c.from, '🟢') + '<button type="button" class="btn ghost sm" id="mtSwap">⇄</button>' + side('mtTo', c.to, '🔴') + '</div>' +
       '<details><summary>⚙️ Saved route · WhatsApp · Kiraya</summary><div id="mtAuto"></div></details>' +
-      '<div id="mtPlan"></div><div class="mt-line" id="mtLine"></div><div id="mtOut">' + state + '</div>' +
+      '<div id="mtPlan"></div><div class="mt-line" id="mtLine"></div><div class="mt-dash"><div class="mt-spd"><svg viewBox="0 0 100 62"><path d="M10 54a40 40 0 0 1 80 0" class="bg"/><path d="M10 54a40 40 0 0 1 80 0" class="fg" id="mtArc" pathLength="100"/></svg><b id="mtKm">--</b><small id="mtTop">km/h</small></div><div id="mtOut">' + state + '</div></div>' +
       '<div class="mt-btns"><button type="button" class="btn" id="mtGo">▶ Start</button><button type="button" class="btn ghost" id="mtStop">■ Stop</button><button type="button" class="btn ghost" id="mtTest">📳 Test</button></div>' +
       '<ul id="mtList"></ul>' +
       '<div class="muted" style="font-size:11px">' + (N ? 'Screen band kar sakte ho.' : 'App khuli, screen on rakho.') + ' Underground me GPS nahi milta.</div>');
