@@ -32,17 +32,28 @@
     document.head.appendChild(st);
   })();
   function move(){
-    var line = el('mtLine'); if (!line) return;
-    var c = get('ks_metro'), step = c.to > c.from ? 1 : -1, total = 0;
+    var line = el('mtLine'); if (!line || !line.querySelector('.me')) return;
+    var c = get('ks_metro2'), step = c.to > c.from ? 1 : -1, total = 0;
     for (var i = c.from; i !== c.to; i += step) total += dist(at(i), at(i + step));
     var t = el('mtOut').textContent, km = /~([\d.]+) km/.exec(t), m = /~(\d+) m(?!\w)/.exec(t);
     if (t.indexOf('aane wala') > -1 || t.indexOf('Aa gaya') > -1) line._p = 1;
     else if (km || m) line._p = Math.max(0, Math.min(1, 1 - (km ? km[1] * 1000 : +m[1]) / total));
     var pc = (line._p || 0) * 100 + '%';
     line.querySelector('.done').style.width = pc; line.querySelector('.me').style.left = pc;
+    var done = (line._p || 0) * total, cum = 0, next = false;
+    [].forEach.call(el('mtList').children, function(li, k){
+      var idx = c.from + k * step; if (k) cum += dist(at(idx - step), at(idx));
+      var passed = line._p > 0 && cum <= done + 150, cur = line._p > 0 && !passed && !next; if (cur) next = true;
+      li.firstChild.textContent = passed ? '✅' : cur ? '🚆' : k === Math.abs(c.to - c.from) ? '🔴' : '⚪';
+      li.style.opacity = passed ? .55 : 1; li.style.fontWeight = cur ? 800 : 400;
+    });
   }
   function route(){
-    var line = el('mtLine'), c = get('ks_metro'), n = Math.abs(c.to - c.from), dots = '';
+    var line = el('mtLine'), c = get('ks_metro2');
+    if (!S_[c.from] || !S_[c.to]){ line.innerHTML = el('mtEnds').innerHTML = el('mtList').innerHTML = el('mtCount').textContent = ''; return; }
+    var n = Math.abs(c.to - c.from), dots = '', names = '', step = c.to > c.from ? 1 : -1;
+    for (var k = 0; k <= n; k++) names += '<li style="padding:6px 0;border-bottom:1px solid var(--line)"><span>⚪</span> ' + S_[c.from + k * step][0] + '</li>';
+    el('mtList').innerHTML = names; el('mtCount').textContent = 'Raaste ke station (' + (n + 1) + ')';
     for (var i = 0; i <= n; i++) dots += '<i style="left:' + (n ? i * 100 / n : 0) + '%"></i>';     // dots barabar doori par
     line._p = 0; line.innerHTML = '<div class="bg"></div><div class="done"></div>' + dots + '<div class="me">' + TRAIN + '</div>';
     el('mtEnds').innerHTML = '<span>' + S_[c.from][0] + '</span><span>' + S_[c.to][0] + '</span>';
@@ -85,7 +96,8 @@
   function wake(){ if (navigator.wakeLock && watch !== null) navigator.wakeLock.request('screen').then(function(l){ lock = l; }).catch(function(){}); }
   document.addEventListener('visibilitychange', function(){ if (!document.hidden) wake(); });
   function start(){
-    var c = get('ks_metro'), from = c.from, to = c.to;
+    var c = get('ks_metro2'), from = c.from, to = c.to;
+    if (!S_[from] || !S_[to]) return toast('Pehle Start aur End station chuno', true);
     if (from === to) return toast('Start aur End alag chuno', true);
     if (!navigator.geolocation) return toast('Is phone me location nahi mil rahi', true);
     if (N){
@@ -107,15 +119,21 @@
     wake();
   }
   window.metroOpen = function(){
-    var c = get('ks_metro'); if (c.from === undefined) c = { from: 13, to: 0 }; put('ks_metro', c);
-    var opts = function(v){ return S_.map(function(s, i){ return '<option value="' + i + '"' + (i === v ? ' selected' : '') + '>' + s[0] + '</option>'; }).join(''); };
+    var c = get('ks_metro2');
+    var opts = function(v){ return '<option value="-1">— Station chuno —</option>' + S_.map(function(s, i){ return '<option value="' + i + '"' + (i === v ? ' selected' : '') + '>' + s[0] + '</option>'; }).join(''); };
     box = openModal('<div class="mt-hero"><h3>🚇 Metro · Red Line</h3><div class="mt-run">' + TRAIN + '</div><div class="mt-rail"></div></div>' +
       '<p class="muted" style="margin-top:10px">🟢 Start station</p><select class="input" id="mtFrom">' + opts(c.from) + '</select><p class="muted" style="margin-top:8px">🔴 End station (jahan utarna hai)</p><select class="input" id="mtTo">' + opts(c.to) + '</select>' +
-      '<div class="mt-line" id="mtLine"></div><div class="mt-ends" id="mtEnds"></div><div id="mtOut">' + state + '</div>' +
+      '<div class="mt-line" id="mtLine"></div><div class="mt-ends" id="mtEnds"></div><div id="mtOut">' + state + '</div><p class="muted" id="mtCount"></p><ul id="mtList" style="list-style:none;margin:0 0 10px;padding:0;max-height:220px;overflow-y:auto"></ul>' +
       '<div class="mt-btns"><button type="button" class="btn" id="mtGo">▶ Start</button><button type="button" class="btn ghost" id="mtStop">■ Stop</button><button type="button" class="btn ghost" id="mtTest">📳 Test</button></div>' +
-      '<button type="button" class="btn soft sm" id="mtFix" style="margin-top:10px;width:100%">📍 Main abhi End station par hu, location save karo</button><p class="muted" style="margin-top:8px;font-size:12px">' + (N ? 'Start dabane ke baad screen band kar sakte ho.' : 'Website/purani app me: app khuli aur screen on rakho.') + '</p>');
+      '<details style="margin-top:10px;font-size:13px"><summary>Station ki location galat lag rahi hai?</summary><p class="muted">Sirf jab End station par khade ho tab dabao.</p><button type="button" class="btn soft sm" id="mtFix">📍 End station ki location save karo</button></details><p class="muted" style="margin-top:8px;font-size:12px">' + (N ? 'Start dabane ke baad screen band kar sakte ho.' : 'Website/purani app me: app khuli aur screen on rakho.') + '</p>');
     var md = box.querySelector('.modal'); md.style.maxHeight = '90vh'; md.style.overflowY = 'auto';
     route();
+    if (watch === null && navigator.geolocation) navigator.geolocation.getCurrentPosition(function(g){    // Start station: jo sabse paas hai
+      var p = [g.coords.latitude, g.coords.longitude], best = -1, bd = 1500;
+      S_.forEach(function(x, i){ var d = dist(p, at(i)); if (d < bd){ bd = d; best = i; } });
+      var f = el('mtFrom'); if (best < 0 || !f || (N && state !== 'Start dabao' && state !== 'Band hai')) return;
+      f.value = best; put('ks_metro2', { from: best, to: +el('mtTo').value }); route();
+    }, function(){}, { enableHighAccuracy: true, timeout: 15000 });
     if (N){ watchNative(); }
     box.querySelector('.modal').addEventListener('click', function(e){
       var id = e.target.id;
@@ -123,11 +141,11 @@
       if (id === 'mtStop') stop();
       if (id === 'mtTest'){ try { navigator.vibrate([800, 300, 800]); } catch(x){} toast('Vibration test'); }
       if (id === 'mtFix') navigator.geolocation.getCurrentPosition(function(g){
-        var i = +el('mtTo').value, p = [g.coords.latitude, g.coords.longitude];
+        var i = +el('mtTo').value; if (!S_[i]) return toast('Pehle End station chuno', true); var p = [g.coords.latitude, g.coords.longitude];
         if (g.coords.accuracy > 100 || dist(p, [S_[i][1], S_[i][2]]) > 1000) return toast('Location sahi nahi lag rahi, station par dobara try karo', true);
         fix[i] = p; put('ks_metro_fix', fix); toast(S_[i][0] + ' ki location save ho gayi');
       }, function(){ toast('Location nahi mili', true); }, { enableHighAccuracy: true });
     });
-    box.querySelector('.modal').addEventListener('change', function(){ put('ks_metro', { from: +el('mtFrom').value, to: +el('mtTo').value }); route(); if (watch !== null) start(); });
+    box.querySelector('.modal').addEventListener('change', function(){ put('ks_metro2', { from: +el('mtFrom').value, to: +el('mtTo').value }); route(); if (watch !== null) start(); });
   };
 })();
