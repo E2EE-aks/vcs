@@ -2566,8 +2566,29 @@ module.exports = function makeWhatsApp(o) {
   async function sendText(uid, to, text) {
     const r = await connected(uid), jid = toJid(to);
     await sendGuard(r, jid);
-    const sent = await r.sock.sendMessage(jid, { text: String(text || '').slice(0, 4000) });
-    return (sent && sent.key && sent.key.id) || true;                    // message id (used to match a quoted Approve / Deny reply)
+    const body = { text: String(text || '').slice(0, 4000) }, cands = [jid], errs = [];
+    const add = j => { j = j && bareJid(j); if (j && cands.indexOf(j) < 0) cands.push(j); };
+    const more = async () => {                                           // other addresses of the same number: what WhatsApp itself reports, and the hidden (@lid) form
+      if (!isPn(jid)) return;
+      try { const x = (await r.sock.onWhatsApp(jid) || [])[0]; if (x) { add(x.jid); if (typeof x.lid === 'string') add(x.lid); } } catch (e) {}
+      try { const lm = r.sock.signalRepository && r.sock.signalRepository.lidMapping; if (lm && lm.getLIDForPN) add(await lm.getLIDForPN(jid)); } catch (e) {}
+      try { r.lid.forEach((v, k) => { if (v === jid) add(k); }); } catch (e) {}
+    };
+    for (let i = 0; i < cands.length; i++) {
+      const c = cands[i];
+      for (let n = 0; n < 2; n++) {
+        try {
+          if (n) await r.sock.assertSessions([c], true).catch(() => {});  // 2nd try: fresh encryption session
+          const sent = await r.sock.sendMessage(c, body);
+          return (sent && sent.key && sent.key.id) || true;              // message id (used to match a quoted Approve / Deny reply)
+        } catch (e) {
+          const why = String((e && e.message) || e).slice(0, 80); errs.push((isLid(c) ? 'lid: ' : 'number: ') + why); warn('WhatsApp send', why);
+          if (!/bad-request|not-acceptable|invalid|session|prekey/i.test(why)) fail('Could not send: ' + why);
+        }
+      }
+      if (!i) await more();
+    }
+    fail('Could not send: ' + errs.join(' | ').slice(0, 220));
   }
   /* tell a user on WhatsApp (from the main admin's linked WhatsApp) - used for "payment received + Order ID". Silent when the user has no linked number or WhatsApp is closed. */
   async function notifyUser(uid, text) {
