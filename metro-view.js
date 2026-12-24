@@ -134,18 +134,26 @@
     var c = get('ks_metro3'), names = window.metroNames();
     var opts = function(v){ return '<option value="">— Station chuno —</option>' + names.map(function(x){ return '<option' + (x === v ? ' selected' : '') + '>' + x + '</option>'; }).join(''); };
     box = openModal('<div class="mt-hero"><h3>🚇 Delhi Metro</h3><div class="mt-run">' + TRAIN + '</div><div class="mt-rail"></div></div>' +
-      '<p class="muted" style="margin-top:10px">🟢 Start station</p><select class="input" id="mtFrom">' + opts(c.from) + '</select><p class="muted" style="margin-top:8px">🔴 End station</p><select class="input" id="mtTo">' + opts(c.to) + '</select>' +
+      '<p class="muted" style="margin-top:10px">🟢 Start station</p><input class="input" type="search" data-find="mtFrom" placeholder="🔍 Station search karo" style="margin-bottom:6px"><div></div><select class="input" id="mtFrom">' + opts(c.from) + '</select><button type="button" class="btn ghost sm" id="mtSwap" style="margin-top:8px">⇅ Start / End badlo</button><p class="muted" style="margin-top:8px">🔴 End station</p><input class="input" type="search" data-find="mtTo" placeholder="🔍 Station search karo" style="margin-bottom:6px"><div></div><select class="input" id="mtTo">' + opts(c.to) + '</select>' +
       '<div id="mtAuto"></div><div id="mtPlan"></div><div class="mt-line" id="mtLine"></div><div class="mt-ends" id="mtEnds"></div><div id="mtOut">' + state + '</div>' +
       '<div class="mt-btns"><button type="button" class="btn" id="mtGo">▶ Start</button><button type="button" class="btn ghost" id="mtStop">■ Stop</button><button type="button" class="btn ghost" id="mtTest">📳 Test</button></div>' +
       '<ul id="mtList" style="list-style:none;margin:10px 0;padding:0;max-height:220px;overflow-y:auto"></ul>' +
       '<p class="muted" style="font-size:12px">' + (N ? 'Start ke baad screen band kar sakte ho.' : 'Website me app khuli aur screen on rakho.') + ' Underground me GPS nahi milta, wahan apna dhyan rakho.</p><button type="button" class="btn ghost sm" id="mtX">Band karo</button>');
-    var md = box.querySelector('.modal'); md.style.maxHeight = '90vh'; md.style.overflowY = 'auto';
+    var pick = function(sel){ sel.dispatchEvent(new Event('change', { bubbles: true })); };
+    var md = box.querySelector('.modal');
+    md.addEventListener('input', function(e){
+      var id = e.target.dataset.find; if (!id) return;
+      var q = e.target.value.trim().toLowerCase(), found = q ? names.filter(function(n){ return n.toLowerCase().indexOf(q) > -1; }).slice(0, 8) : [];
+      e.target.nextElementSibling.innerHTML = found.map(function(n){ return '<button type="button" class="btn ghost sm" data-for="' + id + '" data-st="' + n + '" style="margin:0 6px 6px 0">' + n + '</button>'; }).join('') || (q ? '<p class="muted">Station nahi mila</p>' : '');
+    }); md.style.maxHeight = '90vh'; md.style.overflowY = 'auto';
     md.addEventListener('click', function(e){
       var id = e.target.id;
       if (id === 'mtGo') start();
       if (id === 'mtStop'){ stop(); window.metroAuto.cancel(); }
       if (id === 'mtTest') buzz();
       if (id === 'mtX') box.remove();
+      if (id === 'mtSwap'){ var a = el('mtFrom').value; el('mtFrom').value = el('mtTo').value; el('mtTo').value = a; pick(el('mtFrom')); }
+      if (e.target.dataset.st){ var sel = el(e.target.dataset.for); sel.value = e.target.dataset.st; e.target.parentNode.previousElementSibling.value = ''; e.target.parentNode.innerHTML = ''; pick(sel); }
     });
     md.addEventListener('change', function(e){ if (e.target.id !== 'mtFrom' && e.target.id !== 'mtTo') return; put('ks_metro3', { from: el('mtFrom').value, to: el('mtTo').value }); if (watch !== null || N) stop(); route(); });
     route(); if (N) watchNative();

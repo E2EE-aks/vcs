@@ -8,8 +8,21 @@
   var esc = function(s){ return String(s).replace(/[&<>"]/g, function(c){ return '&#' + c.charCodeAt(0) + ';'; }); };
   var two = function(n){ return (n < 10 ? '0' : '') + n; };
   var hm = function(d){ return two(d.getHours()) + ':' + two(d.getMinutes()); };
-  var send = function(kind, t){ return api('metroTrip', { kind: kind, from: t.from, to: t.to, mins: t.mins, num: cfg().num || '' }).then(function(){ if (kind === 'test') toast('Test message chala gaya'); }).catch(function(e){ toast('WhatsApp nahi gaya: ' + ((e && e.message) || e), true); }); };
+  var send = function(kind, t){
+    var msg = kind === 'test' ? 'Metro WhatsApp test' : (kind === 'start' ? 'Metro safar shuru: ' : 'Metro: pahunchne wala hu: ') + t.from + ' → ' + t.to;
+    note(true, 'Bhej rahe hain…', msg);
+    return api('metroTrip', { kind: kind, from: t.from, to: t.to, mins: t.mins, num: cfg().num || '' })
+      .then(function(r){ if (!r.sent) throw new Error('Server ne message nahi bheja'); note(true, 'Server ne message WhatsApp ko de diya', msg); })
+      .catch(function(e){ var why = (e && e.message) || String(e); note(false, 'Nahi gaya: ' + why, msg); toast('WhatsApp nahi gaya: ' + why, true); });
+  };
   var busy = false;
+  /* aakhri WhatsApp ka jawab panel me tika rehta hai, taaki wajah padh sako */
+  function status(){
+    var x = document.getElementById('mtWa'), s = get('ks_metro_wa', null); if (!x || !s) return;
+    var num = String(cfg().num || '').replace(/\D/g, ''); if (num.length === 10) num = '91' + num;
+    x.innerHTML = '<div class="muted">' + esc(s.text) + '</div>' + (!s.ok && num ? '<a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/' + num + '?text=' + encodeURIComponent(s.msg) + '">WhatsApp khol kar khud bhejo</a>' : '');
+  }
+  var note = function(ok, text, msg){ put('ks_metro_wa', { ok: ok, text: hm(new Date()) + ' · ' + text, msg: msg }); status(); };
   function arrived(){
     var t = get('ks_metro_trip', null); if (!t || busy) return;
     if (Date.now() - t.at > 4 * 3600000) return put('ks_metro_trip', null);
@@ -45,9 +58,10 @@
           + '<button type="button" class="btn ghost sm" data-save="1" style="margin-top:8px">⭐ Ye route save karo</button>'
           + '<label style="display:block;margin-top:8px"><input type="checkbox" data-wa="1"' + (c.wa ? ' checked' : '') + '> WhatsApp par safar ka update bhejo</label>'
           + '<input class="input" type="tel" data-num="1" placeholder="WhatsApp number (khali = purana alert number)" value="' + esc(c.num || '') + '" style="margin-top:6px">'
-          + '<button type="button" class="btn ghost sm" data-test="1" style="margin-top:6px">WhatsApp test bhejo</button>'
+          + '<button type="button" class="btn ghost sm" data-test="1" style="margin-top:6px">WhatsApp test bhejo</button><div id="mtWa"></div>'
           + '<input class="input" type="number" min="0" data-fare="1" placeholder="Kiraya ₹ (kharche me apne aap judega)" value="' + esc(c.fare) + '" style="margin-top:6px">'
           + (log.length ? '<details style="margin-top:6px"><summary>Pichhle safar</summary>' + log.map(function(x){ return '<div class="muted">' + esc(x) + '</div>'; }).join('') + '</details>' : '');
+        status();
       }
       host.addEventListener('click', function(e){
         var b = e.target.closest('button'); if (!b) return;
