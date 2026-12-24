@@ -3,7 +3,9 @@
   'use strict';
   var get = function(k, d){ try { return JSON.parse(localStorage.getItem(k)) || d; } catch(e){ return d; } };
   var put = function(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} };
-  var cfg = function(){ return get('ks_metro_auto', { wa: false, fare: '', saved: [] }); };
+  var cfg = function(){ return get('ks_metro_auto', { wa: true, fare: '', saved: [] }); };
+  /* 500 m wala message ek baar ke liye ON; baad me Settings se band kar sakte ho */
+  if (!get('ks_metro_wa_on', 0)){ var c0 = cfg(); c0.wa = true; put('ks_metro_auto', c0); put('ks_metro_wa_on', 1); }
   var C = window.Capacitor, N = C && C.isNativePlatform && C.isNativePlatform() && C.isPluginAvailable('KsMetro') ? C.Plugins.KsMetro : null;
   var esc = function(s){ return String(s).replace(/[&<>"]/g, function(c){ return '&#' + c.charCodeAt(0) + ';'; }); };
   var two = function(n){ return (n < 10 ? '0' : '') + n; };
@@ -46,7 +48,7 @@
     native: function(){ return { wa: !!cfg().wa, num: cfg().num || '', api: API_URL, token: String(S.token || '') }; },
     started: function(pl, isNative){
       var c = cfg(), t = { from: pl.from, to: pl.to, mins: (pl.names.length - 1) * 2 + Object.keys(pl.change).length * 5, at: Date.now(), fare: Number(c.fare) || 0, wa: !!c.wa, native: isNative };
-      put('ks_metro_trip', t); if (t.wa) send('start', t);
+      put('ks_metro_trip', t);
     },
     arrived: function(){ var t = get('ks_metro_trip', null); if (t){ t.arrivedAt = Date.now(); put('ks_metro_trip', t); arrived(); } },
     cancel: function(){ put('ks_metro_trip', null); },
@@ -56,7 +58,7 @@
         var c = cfg(), log = get('ks_metro_log', []);
         host.innerHTML = c.saved.map(function(r, i){ return '<div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="btn" style="flex:1" data-go="' + i + '">⚡ ' + esc(r[0]) + ' → ' + esc(r[1]) + '</button><button type="button" class="btn ghost sm" data-del="' + i + '">✕</button></div>'; }).join('')
           + '<button type="button" class="btn ghost sm" data-save="1" style="margin-top:8px">⭐ Ye route save karo</button>'
-          + '<label style="display:block;margin-top:8px"><input type="checkbox" data-wa="1"' + (c.wa ? ' checked' : '') + '> WhatsApp par safar ka update bhejo</label>'
+          + '<label style="display:block;margin-top:8px"><input type="checkbox" data-wa="1"' + (c.wa ? ' checked' : '') + '> Station se 500 m pehle WhatsApp message bhejo</label>'
           + '<input class="input" type="tel" data-num="1" placeholder="WhatsApp number (khali = purana alert number)" value="' + esc(c.num || '') + '" style="margin-top:6px">'
           + '<button type="button" class="btn ghost sm" data-test="1" style="margin-top:6px">WhatsApp test bhejo</button><div id="mtWa"></div>'
           + '<input class="input" type="number" min="0" data-fare="1" placeholder="Kiraya ₹ (kharche me apne aap judega)" value="' + esc(c.fare) + '" style="margin-top:6px">'

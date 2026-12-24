@@ -1,4 +1,4 @@
-/* KS · Profile > Metro (Red Line): destination se 500 m pehle vibration, bache station aur km.
+/* KS · Profile > Metro (Red Line): station chunte hi apne aap shuru; destination se 500 m pehle sirf vibration, bache station aur km.
    Phone par hi chalta hai; app khuli aur screen on rehni chahiye. Station ki location andazan hai:
    "Main abhi is station par hu" se apne phone ki sahi location save kar sakte ho. */
 (function(){
@@ -6,7 +6,7 @@
   var S_ = [['Rithala',28.7209,77.1070],['Rohini West (Dr. BSA Hospital)',28.7150,77.1154],['Rohini East',28.7077,77.1259],['Madhuban Chowk (Pitampura)',28.7032,77.1324],['Kohat Enclave',28.6980,77.1408],['Netaji Subhash Place',28.6958,77.1524],['Keshav Puram',28.6890,77.1618],['Kanhaiya Nagar',28.6824,77.1647],['Inderlok',28.6735,77.1703],['Shastri Nagar',28.6701,77.1818],['Pratap Nagar',28.6666,77.1988],['Pul Bangash',28.6663,77.2070],['Tis Hazari',28.6671,77.2166],['Kashmere Gate',28.6675,77.2282],['Shastri Park',28.6682,77.2501],['Seelampur',28.6699,77.2668],['Welcome',28.6718,77.2779],['Shahdara',28.6735,77.2895],['Mansarovar Park',28.6754,77.3016],['Jhilmil',28.6757,77.3126],['Dilshad Garden',28.6759,77.3214],['Shaheed Nagar',28.6765,77.3330],['Raj Bagh',28.6772,77.3448],['Major Mohit Sharma Rajendra Nagar',28.6777,77.3590],['Shyam Park',28.6775,77.3690],['Mohan Nagar',28.6783,77.3860],['Arthala',28.6772,77.3920],['Hindon River',28.6733,77.4051],['Shaheed Sthal (New Bus Adda)',28.6707,77.4155]];
   var get = function(k){ try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch(e){ return {}; } };
   var put = function(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} };
-  var fix = get('ks_metro_pos'), osm = get('ks_metro_osm'), watch = null, lock = null, box = null, poll = null, alarm = null, state = 'Start dabao', P = [], frac = 0, rung = {};
+  var fix = get('ks_metro_pos'), osm = get('ks_metro_osm'), watch = null, lock = null, box = null, poll = null, alarm = null, state = 'Station chuno, alert apne aap chalu ho jayega', run = 0, P = [], frac = 0, rung = {};
   var C = window.Capacitor, N = C && C.isNativePlatform && C.isNativePlatform() && C.isPluginAvailable('KsMetro') ? C.Plugins.KsMetro : null;
   var dist = function(a, b){ var k = Math.PI / 180; return 6371000 * Math.hypot((b[0]-a[0])*k, (b[1]-a[1])*k*Math.cos(a[0]*k)); };
   var key = function(n){ return String(n).toLowerCase().replace(/\(.*?\)/g, '').replace(/metro station/g, '').replace(/[^a-z0-9]/g, ''); };
@@ -28,7 +28,7 @@
       + '.mt-line .me{position:absolute;top:8px;left:0;width:60px;margin-left:-30px;transition:left 1.5s}.mt-line .me svg{display:block;width:60px;animation:mtBob .5s ease-in-out infinite alternate}'
       + '.mt-ends{display:flex;justify-content:space-between;gap:10px;font-size:12px;font-weight:700}.mt-ends span:last-child{text-align:right}'
       + '#mtOut{margin:10px 0;padding:12px;border-radius:16px;text-align:center;background:var(--soft2)}'
-      + '.mt-btns{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px}'
+      + ''
       + '@keyframes mtRun{to{left:100%}}@keyframes mtRail{to{background-position:-24px 0}}@keyframes mtSpin{to{transform:rotate(360deg)}}@keyframes mtBob{to{transform:translateY(-2px)}}'
       + '@media (prefers-reduced-motion:reduce){.mt-hero *,.mt-line *{animation:none!important}.mt-run svg{left:30%}}';
     st.textContent += '.mt-c{display:flex;flex-direction:column;gap:6px;padding:10px!important;font-size:13px}.mt-c>*{flex:none}'
@@ -60,6 +60,9 @@
       + '.mt-c .mt-ban{animation:mtSky 8s linear infinite!important}.mt-c .mt-line .me svg{animation:mtBob .5s ease-in-out infinite alternate!important}.mt-c .cur{animation:mtPulse 1s ease-out infinite!important}';
     st.textContent += '.mt-c .mt-ban .mt-stn{position:absolute;left:0;bottom:0;width:100%;height:100%}.mt-c .mt-top,.mt-c .mt-run,.mt-c .mt-rail{position:relative;z-index:1}'
       + '.mt-c .mt-run{height:76px}.mt-c .mt-run>svg{position:absolute;bottom:0;width:340px;height:55px;left:-345px;animation:mtRun calc(var(--sp,5s) * 1.6) linear infinite!important}';
+    st.textContent += '.mt-c .mt-title{font-size:19px!important;font-weight:900;letter-spacing:2px;text-shadow:0 2px 0 #4c1d95,0 0 14px #f0abfc}'
+      + '.mt-c .mt-brand{text-align:center;font-size:19px;font-weight:900;font-style:italic;letter-spacing:2px;background:linear-gradient(90deg,#7c3aed,#db2777,#f59e0b,#7c3aed);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:mtSky 4s linear infinite!important}'
+      + '.mt-c .mt-brand span{display:block;font-size:12px;letter-spacing:6px}';
     document.head.appendChild(st);
   })();
   /* station ki location OpenStreetMap se (ek baar, phir phone me save) */
@@ -97,7 +100,7 @@
       for (var i = 0; i < (head ? 2 : 4); i++) s += '<rect x="' + (x + 6 + i * 21) + '" y="9" width="16" height="14" rx="2" fill="#1e3a8a"/>';
       [14, 30, 58, 74].forEach(function(w){ s += '<g class="mt-wh" style="transform-box:fill-box;transform-origin:center"><circle cx="' + (x + w) + '" cy="50" r="6" fill="#111827"/><path d="M' + (x + w - 4) + ' 50h8M' + (x + w) + ' 46v8" stroke="#9ca3af" stroke-width="1.5"/></g>'; });
     });
-    return s + '<rect x="0" y="27" width="352" height="17" fill="#dc2626"/><text x="176" y="39.5" text-anchor="middle" font-size="12" font-weight="800" fill="#fff" textLength="230" lengthAdjust="spacingAndGlyphs">©️- AKS_VCS (METRO LIVE)</text></svg>';
+    return s + '<defs><linearGradient id="mtGold" x1="0" x2="1"><stop offset="0" stop-color="#fde047"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#fde047"/></linearGradient></defs><rect x="0" y="26" width="352" height="19" fill="#dc2626"/><text x="176" y="40" text-anchor="middle" font-size="14" font-weight="900" font-style="italic" letter-spacing="2" fill="url(#mtGold)" stroke="#450a0a" stroke-width="2.5" paint-order="stroke">✦ AKS_VCS • METRO LIVE ✦</text></svg>';
   })();
   var STATION = (function(){
     var s = '<svg class="mt-stn" viewBox="0 0 360 130" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 46L180 22l180 24v10H0z" fill="#0f172a" opacity=".65"/><rect y="56" width="360" height="4" fill="#22d3ee" opacity=".8"/>';
@@ -155,10 +158,9 @@
   }
   function buzz(long){
     try { navigator.vibrate(long ? [900,300,900,300,900] : [400,200,400]); } catch(e){}
-    try { var c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(); o.connect(c.destination); o.frequency.value = 880; o.start(); o.stop(c.currentTime + .7); setTimeout(function(){ c.close(); }, 900); } catch(e){}
   }
   function stop(msg){
-    clearInterval(poll); clearInterval(alarm); if (N) N.stop();
+    run++; clearInterval(poll); clearInterval(alarm); if (N) N.stop();
     if (watch !== null) navigator.geolocation.clearWatch(watch); watch = null;
     try { navigator.vibrate(0); } catch(e){}
     if (lock){ lock.release().catch(function(){}); lock = null; }
@@ -187,7 +189,7 @@
       /* tick tabhi: safar start station se shuru ho, aur aage ek-ek station badhe (door ki chhalaang 3 baar pakki ho tab) */
       if (!begun){
         if (dist(p, q[0]) <= 700 || (next === 1 && best <= 500)) begun = true;
-        else return show('⏳ GPS aapko ' + pl.from + ' se ' + (dist(p, q[0])/1000).toFixed(1) + ' km door dikha raha hai (±' + Math.round(g.coords.accuracy) + ' m). Wahan pahunchne par tracking shuru hogi, ya Start station badlo.');
+        else return show('⏳ GPS aapko ' + pl.from + ' se ' + (dist(p, q[0])/1000).toFixed(1) + ' km door dikha raha hai (±' + Math.round(g.coords.accuracy) + ' m). Wahan pahunchne par tracking shuru hogi, ya "Kahan se" station badlo.');
       }
       if (best <= 2000){
         var cand = next - 1;
@@ -197,20 +199,21 @@
       }
       next = prog + 1;
       var end = dist(p, q[n]);
-      if (end <= 500 && prog >= n - 2){ if (!rung.end){ rung.end = 1; window.metroAuto.arrived(); var c = 0; buzz(1); alarm = setInterval(function(){ if (++c > 16) clearInterval(alarm); buzz(1); }, 3500); toast('🚇 ' + pl.to + ' aane wala hai!'); } return show('🔔 ' + pl.to + ' aa gaya! ' + Math.round(end) + ' m'); }
+      if (end <= 500 && prog >= n - 2){ if (!rung.end){ rung.end = 1; put('ks_metro_go', {}); window.metroAuto.arrived(); var c = 0; buzz(1); alarm = setInterval(function(){ if (++c > 16) clearInterval(alarm); buzz(1); }, 3500); toast('🚇 ' + pl.to + ' aane wala hai!'); } return show('🔔 ' + pl.to + ' aa gaya! ' + Math.round(end) + ' m'); }
       Object.keys(pl.change).forEach(function(i){ if (!rung[i] && dist(p, q[i]) <= 500){ rung[i] = 1; buzz(); toast('🔁 ' + pl.names[i] + ' aane wala hai: ' + pl.change[i] + ' Line pakdo'); } });
       if (best > 2000) return show('⚠️ Aap chune hue raaste se door ho (' + (best/1000).toFixed(1) + ' km)');
       var m = dist(p, q[next]); for (var j = next; j < n; j++) m += dist(q[j], q[j+1]);
       show('<div style="font-size:28px;font-weight:800">' + (n - next + 1) + ' station baaki</div><div style="font-size:19px">📏 ~' + (m/1000).toFixed(1) + ' km</div><div class="muted">Agla: <b>' + pl.names[next] + '</b></div>');
-    }, function(e){ stop(e.code === 1 ? '❌ Location permission allow karo' : '📡 Location nahi mili, dobara Start dabao'); }, { enableHighAccuracy: true, maximumAge: 5000 });
+    }, function(e){ stop(e.code === 1 ? '❌ Location permission allow karo' : '📡 Location nahi mili, station dobara chuno'); }, { enableHighAccuracy: true, maximumAge: 5000 });
     wake();
   }
   function start(){
     var pl = plan(); if (!pl) return toast('Start aur End station chuno', true);
-    stop(); rung = {}; frac = 0; top = 0; show('📡 Stations ki location la rahe hain…');
+    stop(); var me = run; put('ks_metro_go', { at: Date.now(), on: 1 }); rung = {}; frac = 0; top = 0; show('📡 Stations ki location la rahe hain…');
     load([pl.from, pl.to].concat(Object.keys(pl.change).map(function(i){ return pl.names[i]; }))).then(function(){
+      if (me !== run) return;
       if (!pos(pl.from) || !pos(pl.to)) return show('❌ Station ki location nahi mili. Internet check karo.');
-      return here().then(function(p){ begin(p ? fromHere(pl, p) : pl); });
+      return here().then(function(p){ if (me === run) begin(p ? fromHere(pl, p) : pl, me); });
     });
   }
   function here(){
@@ -228,26 +231,50 @@
     toast('📍 Aap ' + near + ' par ho: raasta ' + near + ' → ' + to);
     return plan() || pl;
   }
-  function begin(pl){
+  function begin(pl, me){
     load([pl.from, pl.to]).then(function(){
+      if (me !== run) return;
       var q = points(pl);
       if (!N){ window.metroAuto.started(pl, false); return web(pl, q); }
       navigator.geolocation.getCurrentPosition(function(){
+        if (me !== run) return;
         N.start(Object.assign({ path: pl.names.map(function(x, i){ return [x, q[i][0], q[i][1], pl.change[i] ? 1 : 0, pl.change[i] || '']; }) }, window.metroAuto.native())).then(function(){ window.metroAuto.started(pl, true); toast('Alert chalu. Ab screen band kar sakte ho'); watchNative(); }).catch(function(){ show('❌ Alert shuru nahi hua. Location permission allow karo'); });
       }, function(){ show('❌ Location ON karo aur permission allow karo'); }, { enableHighAccuracy: true, timeout: 20000 });
+    });
+  }
+  /* station chunte hi shuru; "Kahan se" khali ho to paas wala station apne aap */
+  function auto(){
+    var c = get('ks_metro3'); if (!c.to) return;
+    if (c.from){ if (c.from !== c.to) start(); else { stop(); show('Dono station alag chuno'); } return; }
+    stop(); var me = run; show('📡 Aapka station dhoond rahe hain…');
+    load([c.to]).then(here).then(function(p){
+      if (me !== run) return;
+      var near = null, best = 1500;
+      if (p) window.metroNames().forEach(function(n){ var q = pos(n); if (q && n !== c.to && dist(p, q) < best){ best = dist(p, q); near = n; } });
+      if (!near) return show('"Kahan se" station bhi chuno');
+      el('mtFrom').value = near; put('ks_metro3', { from: near, to: c.to }); route(); start();
+    });
+  }
+  /* screen dobara kholne par adhoora safar apne aap chalu */
+  function resume(){
+    var go = get('ks_metro_go'), live = go.on && Date.now() - go.at < 3 * 3600000;
+    if (!N){ if (live && watch === null) auto(); return; }
+    N.status().then(function(s){
+      if (s.running) return watchNative();
+      if (live && !(s.arrivedAt > go.at) && !(s.stoppedAt > go.at)) auto();
     });
   }
   window.metroOpen = function(){
     var c = get('ks_metro3'), names = window.metroNames();
     var opts = function(v){ return '<option value="">— Station chuno —</option>' + names.map(function(x){ return '<option' + (x === v ? ' selected' : '') + '>' + x + '</option>'; }).join(''); };
     var side = function(id, v, label){ return '<div><small>' + label + '</small><input class="input" type="search" autocomplete="off" data-find="' + id + '" placeholder="Station likho…"><select id="' + id + '" hidden>' + opts(v) + '</select><div class="mt-dd" data-dd="' + id + '" hidden></div></div>'; };
-    box = openModal('<div class="mt-ban">' + STATION + '<div class="mt-top"><b>🚇 Delhi Metro</b><button type="button" id="mtX">✕</button></div><div class="mt-run">' + LONG + '</div><div class="mt-rail"></div></div>' +
+    box = openModal('<div class="mt-ban">' + STATION + '<div class="mt-top"><b class="mt-title">🚇 DELHI METRO</b><button type="button" id="mtX">✕</button></div><div class="mt-run">' + LONG + '</div><div class="mt-rail"></div></div>' +
       '<div class="mt-sel">' + side('mtFrom', c.from, '🟢 Kahan se') + '<button type="button" class="btn ghost sm" id="mtSwap">⇄</button>' + side('mtTo', c.to, '🔴 Kahan tak') + '</div>' +
       '<details><summary>⚙️ Saved route · WhatsApp · Kiraya</summary><div id="mtAuto"></div></details>' +
       '<div id="mtPlan"></div><div class="mt-line" id="mtLine"></div><div class="mt-dash"><div class="mt-spd"><svg viewBox="0 0 100 62"><path d="M10 54a40 40 0 0 1 80 0" class="bg"/><path d="M10 54a40 40 0 0 1 80 0" class="fg" id="mtArc" pathLength="100"/></svg><b id="mtKm">--</b><small id="mtTop">km/h</small></div><div id="mtOut">' + state + '</div></div>' +
-      '<div class="mt-btns"><button type="button" class="btn" id="mtGo">▶ Start</button><button type="button" class="btn ghost" id="mtStop">■ Stop</button><button type="button" class="btn ghost" id="mtTest">📳 Test</button></div>' +
+      '<button type="button" class="btn ghost" id="mtTest">📳 Vibration test</button>' +
       '<ul id="mtList"></ul>' +
-      '<div class="muted" style="font-size:11px">' + (N ? 'Screen band kar sakte ho.' : 'App khuli, screen on rakho.') + ' Underground me GPS nahi milta.</div><div style="text-align:center;font-size:12px;font-weight:800;letter-spacing:.5px">©️- AKS_VCS (METRO LIVE)</div>');
+      '<div class="muted" style="font-size:11px">' + (N ? 'Screen band kar sakte ho.' : 'App khuli, screen on rakho.') + ' Underground me GPS nahi milta.</div><div class="mt-brand">✨ AKS_VCS ✨<span>METRO LIVE</span></div>');
     box.querySelector('.modal').classList.add('mt-c');
     var pick = function(sel){ sel.dispatchEvent(new Event('change', { bubbles: true })); };
     var md = box.querySelector('.modal');
@@ -270,8 +297,7 @@
     [['width','100%'],['max-width','100%'],['height','100%'],['max-height','100%'],['margin','0'],['border-radius','0'],['box-sizing','border-box'],['padding-top','calc(14px + env(safe-area-inset-top, 0px))']].forEach(function(x){ md.style.setProperty(x[0], x[1], 'important'); });
     md.addEventListener('click', function(e){
       var id = e.target.id;
-      if (id === 'mtGo') start();
-      if (id === 'mtStop'){ stop(); window.metroAuto.cancel(); }
+      if (e.target.closest('#mtOut') && (rung.end || el('mtOut').textContent.indexOf('aane wala') > -1)){ clearInterval(alarm); try { navigator.vibrate(0); } catch(x){} if (N) N.stop(); put('ks_metro_go', {}); }
       if (id === 'mtTest') buzz();
       if (e.target.closest('#mtX')) box.remove();
       if (id === 'mtSwap'){ var a = el('mtFrom').value; el('mtFrom').value = el('mtTo').value; el('mtTo').value = a; pick(el('mtFrom')); }
@@ -279,8 +305,9 @@
       if (st){ var sel = el(st.dataset.for); sel.value = st.dataset.st; if (document.activeElement) document.activeElement.blur(); close(); pick(sel); }
       else if (!e.target.dataset.find && !e.target.closest('.mt-dd')) close();
     });
-    md.addEventListener('change', function(e){ if (e.target.id !== 'mtFrom' && e.target.id !== 'mtTo') return; put('ks_metro3', { from: el('mtFrom').value, to: el('mtTo').value }); if (watch !== null || N) stop(); route(); });
-    route(); if (N) watchNative();
+    md.addEventListener('change', function(e){ if (e.target.id !== 'mtFrom' && e.target.id !== 'mtTo') return; put('ks_metro3', { from: el('mtFrom').value, to: el('mtTo').value }); if (watch !== null || N) stop(); window.metroAuto.cancel(); route(); auto(); });
+    route();
     window.metroAuto.panel(box, function(a, b){ el('mtFrom').value = a; el('mtTo').value = b; put('ks_metro3', { from: a, to: b }); route(); start(); });
+    resume();
   };
 })();

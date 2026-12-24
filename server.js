@@ -1646,6 +1646,7 @@ function makeApp(store, env) {
   // ---------- location alert: the phone reached Shastri Nagar metro -> WhatsApp message to the alert number ----------
   const METRO = { name: 'Shastri Nagar Metro Station', lat: 28.6701, lng: 77.1818, radius: 400 };
   let metroAt = 0;
+  const tripSent = new Map();   // ek safar ka arrive message sirf ek baar
   async function metroRoute(r) {
     const uid = globalThis.checkToken_(r.token); if (!uid) globalThis.fail_('Session expired. Please log in again.', 'AUTH');
     if (uid !== 'ADMIN') globalThis.fail_('Only the main admin can use this.', 'PERM');
@@ -1684,6 +1685,7 @@ function makeApp(store, env) {
     return Promise.resolve().then(() => battRoute(r)).catch(errOut);
   };
   async function metroTripRoute(r) {
+    if (r.kind === 'start') return { ok: true, sent: true, skipped: true };   // sirf 500 m wala message
     const uid = globalThis.checkToken_(r.token); if (!uid) globalThis.fail_('Session expired. Please log in again.', 'AUTH');
     if (uid !== 'ADMIN') globalThis.fail_('Only the main admin can use this.', 'PERM');
     if (!WA.isOpen('ADMIN')) globalThis.fail_('WhatsApp connected nahi hai.', 'VCSWA');
@@ -1694,7 +1696,15 @@ function makeApp(store, env) {
     const clean = s => String(s || '').replace(/[^\w .()\-]/g, '').slice(0, 60);
     const n = attNow(), mins = Math.min(300, Math.max(0, Number(r.mins) || 0));
     const head = r.kind === 'test' ? '✅ *Metro WhatsApp test*' : r.kind === 'start' ? '🚇 *Metro safar shuru*' : '🔔 *Metro: pahunchne wale hain*';
-    await WA.sendText('ADMIN', to, head + (r.kind === 'test' ? '' : '\n' + clean(r.from) + ' → ' + clean(r.to)) + (r.kind === 'start' && mins ? '\n⏱️ ETA ~' + mins + ' min' : '') + '\n🕒 ' + n.hm + ' IST');
+    const once = r.kind === 'arrive' ? to + '|' + clean(r.from) + '|' + clean(r.to) : '';
+    if (once) {
+      if (Date.now() - (tripSent.get(once) || 0) < 30 * 60000) return { ok: true, sent: true, repeat: true };
+      tripSent.set(once, Date.now());
+    }
+    try { await WA.sendText('ADMIN', to, head + (r.kind === 'test' ? '' : '\n' + clean(r.from) + ' → ' + clean(r.to)) + (r.kind === 'start' && mins ? '\n⏱️ ETA ~' + mins + ' min' : '') + '\n🕒 ' + n.hm + ' IST'); }
+    catch (e) { if (once) tripSent.delete(once); throw e; }
+    // Shastri Nagar wala location alert isi safar par dobara message na bheje
+    if (once && /shastri nagar/i.test(clean(r.to))) metroAt = Date.now();
     return { ok: true, sent: true, self: WA.isSelf('ADMIN', to) };
   }
   const fastMetro = body => {

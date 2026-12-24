@@ -6,8 +6,6 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.location.*;
-import android.media.RingtoneManager;
-import android.media.Ringtone;
 import android.os.*;
 import com.getcapacitor.*;
 import com.getcapacitor.annotation.CapacitorPlugin;
@@ -30,11 +28,11 @@ public class KsMetroPlugin extends Plugin {
     catch (Exception e) { call.reject(e.getMessage()); }
   }
   @PluginMethod public void stop(PluginCall call) { getContext().stopService(new Intent(getContext(), MetroService.class)); call.resolve(); }
-  @PluginMethod public void status(PluginCall call) { JSObject o = new JSObject(); o.put("running", running); o.put("speed", System.currentTimeMillis() - speedAt < 15000 ? speed : -1f); o.put("text", text); o.put("arrivedAt", getContext().getSharedPreferences("ks_metro", 0).getLong("arrivedAt", 0)); call.resolve(o); }
+  @PluginMethod public void status(PluginCall call) { JSObject o = new JSObject(); o.put("running", running); o.put("speed", System.currentTimeMillis() - speedAt < 15000 ? speed : -1f); o.put("text", text); o.put("stoppedAt", getContext().getSharedPreferences("ks_metro", 0).getLong("stoppedAt", 0)); o.put("arrivedAt", getContext().getSharedPreferences("ks_metro", 0).getLong("arrivedAt", 0)); call.resolve(o); }
 
   public static class MetroService extends Service implements LocationListener {
     static final int ID = 7711;
-    JSONArray path; LocationManager lm; PowerManager.WakeLock wl; Ringtone tone; boolean rang; final java.util.HashSet<Integer> told = new java.util.HashSet<>();
+    JSONArray path; LocationManager lm; PowerManager.WakeLock wl; boolean rang; final java.util.HashSet<Integer> told = new java.util.HashSet<>();
     final Handler h = new Handler(Looper.getMainLooper());
     double at; long fixAt; boolean begun; int prog, hits; boolean wa; String api = "", token = "", num = "";
 
@@ -82,6 +80,7 @@ public class KsMetroPlugin extends Plugin {
       getSharedPreferences("ks_metro", 0).edit().putLong("arrivedAt", arrivedAt).apply();
       if (!wa) return;
       new Thread(() -> {
+        for (int tries = 0; tries < 4; tries++) {
         try {
           org.json.JSONObject o = new org.json.JSONObject().put("action", "metroTrip").put("kind", "arrive").put("token", token).put("num", num)
             .put("to", path.getJSONArray(path.length() - 1).getString(0)).put("from", path.getJSONArray(0).getString(0));
@@ -89,8 +88,10 @@ public class KsMetroPlugin extends Plugin {
           c.setDoOutput(true); c.setConnectTimeout(20000); c.setReadTimeout(25000);
           c.setRequestProperty("Content-Type", "text/plain;charset=utf-8");
           try (java.io.OutputStream os = c.getOutputStream()) { os.write(o.toString().getBytes("UTF-8")); }
-          c.getResponseCode();
+          if (c.getResponseCode() < 400) return;
         } catch (Exception ignored) {}
+        try { Thread.sleep(12000); } catch (InterruptedException e) { return; }
+        }
       }).start();
     }
 
@@ -100,7 +101,8 @@ public class KsMetroPlugin extends Plugin {
       NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
       Notification.Builder b;
       if (Build.VERSION.SDK_INT >= 26) {
-        nm.createNotificationChannel(new NotificationChannel(ch, ch.equals("metro_alarm") ? "Metro alarm" : "Metro safar", ch.equals("metro_alarm") ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_LOW));
+        NotificationChannel nc = new NotificationChannel(ch, ch.startsWith("metro_alarm") ? "Metro alarm" : "Metro safar", ch.startsWith("metro_alarm") ? NotificationManager.IMPORTANCE_HIGH : NotificationManager.IMPORTANCE_LOW);
+        nc.setSound(null, null); nm.createNotificationChannel(nc);
         b = new Notification.Builder(this, ch);
       } else b = new Notification.Builder(this);
       int f = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
@@ -111,7 +113,9 @@ public class KsMetroPlugin extends Plugin {
     void show(String t, String ch) { text = t; ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).notify(ID, note(t, ch)); }
 
     @Override public int onStartCommand(Intent i, int flags, int startId) {
-      if (i == null || "stop".equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
+      if (i == null || "stop".equals(i.getAction())) {
+        if (i != null) getSharedPreferences("ks_metro", 0).edit().putLong("stoppedAt", System.currentTimeMillis()).apply();
+        stopSelf(); return START_NOT_STICKY; }
       try {
         path = new JSONArray(i.getStringExtra("path")); rang = false; told.clear(); running = true; text = "Location dhoond rahe hain…";
         wa = i.getBooleanExtra("wa", false); api = i.getStringExtra("api"); token = i.getStringExtra("token"); num = i.getStringExtra("num"); at = 0; fixAt = System.currentTimeMillis(); begun = false; prog = 0; hits = 0;
@@ -177,12 +181,11 @@ public class KsMetroPlugin extends Plugin {
       rang = true;
       arrive();
       ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(ID);
-      show("🔔 " + name + " aane wala hai! Utarne ke liye taiyar ho jao", "metro_alarm");
+      show("🔔 " + name + " aane wala hai! Utarne ke liye taiyar ho jao", "metro_alarm_v2");
       Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
       long[] p = { 0, 900, 400 };
       if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(p, 0), new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build());
       else v.vibrate(p, 0);
-      try { tone = RingtoneManager.getRingtone(this, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)); tone.play(); } catch (Exception ignored) {}
       h.postDelayed(this::stopSelf, 60000);
     }
 
@@ -190,7 +193,6 @@ public class KsMetroPlugin extends Plugin {
       running = false; h.removeCallbacksAndMessages(null);
       if (lm != null) lm.removeUpdates(this);
       ((Vibrator) getSystemService(VIBRATOR_SERVICE)).cancel();
-      if (tone != null) tone.stop();
       if (wl != null && wl.isHeld()) wl.release();
       super.onDestroy();
     }
