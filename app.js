@@ -8959,6 +8959,25 @@ async function dualSetup(){
   box.innerHTML = '<input class="input hidden" id="dlOtp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 digit OTP" style="margin-bottom:8px"><button type="button" class="btn soft" id="dlBtn" style="width:100%">📲 OTP se login</button>';
   main.insertAdjacentElement('afterend', box);
   const otp = box.querySelector('#dlOtp'), btn = box.querySelector('#dlBtn'); let sentTo = '';
+  /* numbers that signed in with OTP on this device: tap the User ID box, then tap the number */
+  const saved = () => { try { return JSON.parse(localStorage.getItem('ks_dl_nums') || '[]'); } catch(e){ return []; } };
+  const keep = a => { try { localStorage.setItem('ks_dl_nums', JSON.stringify(a)); } catch(e){} };
+  const remember = n => keep([n].concat(saved().filter(x => x !== n)).slice(0, 3));
+  const sug = document.createElement('div'); sug.className = 'hidden'; sug.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin:-4px 0 10px';
+  (lu.closest('.field') || lu).insertAdjacentElement('afterend', sug);
+  const hideSug = () => { sug.style.display = 'none'; };
+  const showSug = () => {
+    const list = lu.value ? [] : saved();
+    sug.innerHTML = list.map(n => `<button type="button" class="btn soft sm" data-n="${esc(n)}">📱 ${esc(n)}</button>`).join('') + (list.length ? '<button type="button" class="btn ghost sm" data-clear>✕ Hatao</button>' : '');
+    sug.classList.remove('hidden'); sug.style.display = list.length ? 'flex' : 'none';
+  };
+  sug.addEventListener('pointerdown', e => e.preventDefault());   // keep the box focused while tapping a number
+  sug.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.n){ lu.value = b.dataset.n; lu.dispatchEvent(new Event('input')); } else keep([]);
+    hideSug();
+  });
+  lu.addEventListener('focus', showSug); lu.addEventListener('click', showSug); lu.addEventListener('input', showSug); lu.addEventListener('blur', hideSug);
   lu.addEventListener('input', () => { const v = lu.value.trim(); box.classList.toggle('hidden', !/^(\+?91)?[6-9]\d{9}$/.test(v)); if (v !== sentTo){ sentTo = ''; otp.value = ''; otp.classList.add('hidden'); btn.textContent = '📲 OTP se login'; } });
   otp.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); btn.click(); } });
   btn.onclick = async () => {
@@ -8969,7 +8988,7 @@ async function dualSetup(){
         btn.textContent = 'OTP verify karke login'; toast('Number registered hai to OTP e-mail par bheja gaya');
       } else {
         const r = await api('dualVerify', { phone, otp:otp.value.trim(), client:await collectClient(true) });
-        saveToken(r.token, true); await openAppFast(true);
+        saveToken(r.token, true); remember(phone); await openAppFast(true);
       }
     } catch(e){ showLoginErr(e.message); if (e.code === 'OTPEXP'){ sentTo = ''; btn.textContent = '📲 OTP se login'; } }
     finally { btn.disabled = false; }
