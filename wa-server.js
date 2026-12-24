@@ -2040,7 +2040,25 @@ module.exports = function makeWhatsApp(o) {
     if (/^help$/i.test(String((kindText(wm.message) || {}).text || '').trim())) warn('WhatsApp self-chat check failed', JSON.stringify({ jid, me: u.id, lid: u.lid || me.lid || '', number: s.number }));
     return false;
   }
-  async function botIn(uid, s, wm) {                                         // called for every live message; ignores everything except the allowed numbers
+  /* Flow (Profile > Flow): a "1 / 2" answer to a task alert is taken here; everything else goes on to the menu bot as before */
+  const flowSeen = new Set();
+  async function botIn(uid, s, wm) {
+    try {
+      const k = uid === 'ADMIN' && o.flow && wm && wm.key && wm.message && s.sock && s.status === 'open' ? kindText(wm.message) : null;
+      const jid = k && wm.key.remoteJid;
+      if (k && k.kind === 'text' && /^\s*(1|2|yes|no|haan|han|nahi|done)\s*$/i.test(k.text || '') && /@(s\.whatsapp\.net|lid)$/.test(jid || '') && Date.now() - tsOf(wm.messageTimestamp) <= 120000) {
+        const self = !!wm.key.fromMe;
+        if (!self || ((await selfChat(s, wm)) && !(s.botSent && s.botSent.has(wm.key.id)) && tsOf(wm.messageTimestamp) >= (s.openAt || 0) - 2000)) {
+          if (flowSeen.has(wm.key.id)) return;                                 // the same answer delivered twice
+          const ci = (unwrap(wm.message).extendedTextMessage || {}).contextInfo, cur = botState.get(jid);
+          const out = await o.flow({ from: self ? s.number : (pnOf(s, jid) || '').split('@')[0], text: k.text, quoted: ci && ci.stanzaId ? String(ci.stanzaId) : '', menuOpen: !!(cur && Date.now() - cur.at <= BOT_TTL) });
+          if (out) { flowSeen.add(wm.key.id); if (flowSeen.size > 300) flowSeen.clear(); await s.sock.sendMessage(jid, { text: out }); return; }
+        }
+      }
+    } catch (e) { warn('Flow reply', e && e.message); }
+    return botMain(uid, s, wm);
+  }
+  async function botMain(uid, s, wm) {                                       // called for every live message; ignores everything except the allowed numbers
     try {
       if (!wm || !wm.key || !wm.message || !s.sock || s.status !== 'open') return;
       if (unwrap(wm.message).pollUpdateMessage) return;                // a vote on a poll is handled by pollVote, never as a chat message

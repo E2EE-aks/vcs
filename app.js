@@ -1917,6 +1917,7 @@ const DEP_FN = [
   ['🔢 Stock Count', ['stock-count.js'], 'stock.?count'],
   ['🗂️ Catalog', ['catalog.js'], 'catalog'],
   ['▶️ YT Download', ['yt-server.js','yt-dl-view.js','dl-server.js'], '^yt[A-Z_]|youtube'],
+  ['🔁 Flow', ['flow-view.js','flow-server.js'], '^flow'],
   ['🌐 Websites', ['websites-view.js','sites-server.js'], 'website(?! files)|^sites?[A-Z_]'],
   ['🧰 PDF tools', ['pic2pdf-view.js','pdf2pics-view.js','tools-server.js'], 'pic2pdf|pdf2pic'],
   ['📁 FTP / Status / AI / Records', ['ftp-view.js','status-view.js','ai-view.js','records.js'], '^ftp|^status[A-Z]|^ai[A-Z]|^rec[A-Z]'],
@@ -5304,6 +5305,7 @@ function settingsHub(grid, groups = SET_GROUPS, tg = false){
     const left = Object.keys(found).filter(k => !used.has(k) && setHere(k));
     return head + `<div class="set-search tg-search"><span aria-hidden="true">🔍</span><input id="setQ" type="search" class="input" placeholder="Search settings…" autocomplete="off" oninput="setFilter(this.value)"></div>` + cards + movedHtml +
       (S.me && S.me.primary ? `<section class="tg-grp"><div class="tg-gl">Deploy &amp; alerts</div><div class="tg-card">${Object.keys(DEPX).map(k => `<button type="button" class="tg-item" data-q="${esc((DEPX[k][1] + ' ' + DEPX[k][2]).toLowerCase())}" onclick="depOpen('${k}')"><span class="tg-ic" style="--c:#6366f1">${DEPX[k][0]}</span><span class="tg-tx"><b>${esc(DEPX[k][1])}</b><small>${esc(DEPX[k][2])}</small></span></button>`).join('')}</div></section>` : '') +
+      (S.me && S.me.primary ? `<section class="tg-grp"><div class="tg-gl">Flow</div><div class="tg-card"><button type="button" class="tg-item" data-q="flow task whatsapp alert reminder daily weekly" onclick="flowOpen()"><span class="tg-ic" style="--c:#25d366">🔁</span><span class="tg-tx"><b>Flow</b><small>Task ka WhatsApp alert, complete hone tak</small></span></button></div></section>` : '') +
       `<section class="tg-grp"><div class="tg-gl">Login</div><div class="tg-card"><button type="button" class="tg-item" data-q="dual login otp mobile" onclick="dualSetup()"><span class="tg-ic" style="--c:#22c55e">📲</span><span class="tg-tx"><b>Dual login</b><small>Mobile number + OTP se login</small></span></button></div></section>` +
       (left.length ? `<section class="tg-grp"><div class="tg-gl">More</div><div class="tg-card">${left.map(tgItem).join('')}</div></section>` : '') + '<div class="empty-state hidden" id="setNone">No setting matches your search</div>';
   };
