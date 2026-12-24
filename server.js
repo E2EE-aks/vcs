@@ -1695,16 +1695,25 @@ function makeApp(store, env) {
     const to = num || await vwTo(); if (!to) globalThis.fail_('WhatsApp number daalo.', 'VCSWA');
     const clean = s => String(s || '').replace(/[^\w .()\-]/g, '').slice(0, 60);
     const n = attNow(), mins = Math.min(300, Math.max(0, Number(r.mins) || 0));
+    if (r.kind === 'report') {
+      const count = Math.max(0, Math.round(Number(r.count)) || 0), total = Math.max(0, Math.round(Number(r.total)) || 0);
+      await WA.sendText('ADMIN', to, '📊 *Metro report · ' + clean(r.month) + '*\n🚇 Safar: ' + count + '\n💰 Kiraya: ₹' + total + '\n⭐ Sabse zyada: ' + clean(r.top));
+      return { ok: true, sent: true, self: WA.isSelf('ADMIN', to) };
+    }
     const head = r.kind === 'test' ? '✅ *Metro WhatsApp test*' : r.kind === 'start' ? '🚇 *Metro safar shuru*' : '🔔 *Metro: pahunchne wale hain*';
     const once = r.kind === 'arrive' ? to + '|' + clean(r.from) + '|' + clean(r.to) : '';
     if (once) {
       if (Date.now() - (tripSent.get(once) || 0) < 30 * 60000) return { ok: true, sent: true, repeat: true };
       tripSent.set(once, Date.now());
     }
-    try { await WA.sendText('ADMIN', to, head + (r.kind === 'test' ? '' : '\n' + clean(r.from) + ' → ' + clean(r.to)) + (r.kind === 'start' && mins ? '\n⏱️ ETA ~' + mins + ' min' : '') + '\n🕒 ' + n.hm + ' IST'); }
+    const text = head + (r.kind === 'test' ? '' : '\n' + clean(r.from) + ' → ' + clean(r.to)) + '\n🕒 ' + n.hm + ' IST';
+    try { await WA.sendText('ADMIN', to, text); }
     catch (e) { if (once) tripSent.delete(once); throw e; }
     // Shastri Nagar wala location alert isi safar par dobara message na bheje
     if (once && /shastri nagar/i.test(clean(r.to))) metroAt = Date.now();
+    let fam = String(r.num2 || '').replace(/\D/g, '');
+    if (fam.length === 10) fam = '91' + fam;
+    if (once && fam.length >= 11 && fam.length <= 15 && fam !== to) await WA.sendText('ADMIN', fam, text).catch(() => {});
     return { ok: true, sent: true, self: WA.isSelf('ADMIN', to) };
   }
   const fastMetro = body => {

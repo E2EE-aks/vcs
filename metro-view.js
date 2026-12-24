@@ -199,7 +199,9 @@
       }
       next = prog + 1;
       var end = dist(p, q[n]);
-      if (end <= 500 && prog >= n - 2){ if (!rung.end){ rung.end = 1; put('ks_metro_go', {}); window.metroAuto.arrived(); var c = 0; buzz(1); alarm = setInterval(function(){ if (++c > 16) clearInterval(alarm); buzz(1); }, 3500); toast('🚇 ' + pl.to + ' aane wala hai!'); } return show('🔔 ' + pl.to + ' aa gaya! ' + Math.round(end) + ' m'); }
+      if (end <= 500 && prog >= n - 2){ if (!rung.end){ rung.end = 1; put('ks_metro_go', {}); window.metroAuto.arrived(); var c = 0, deep = window.metroAuto.native().sleep; buzz(1);
+        /* neend mode: 5 minute tak, har baar pehle se lambi vibration, jab tak tap na karo */
+        alarm = setInterval(function(){ if (++c > (deep ? 46 : 16)) return clearInterval(alarm); if (!deep) return buzz(1); var on = Math.min(3000, 500 + c * 150); try { navigator.vibrate([on, 200, on]); } catch(x){} }, deep ? 6500 : 3500); toast('🚇 ' + pl.to + ' aane wala hai!'); } return show('🔔 ' + pl.to + ' aa gaya! ' + Math.round(end) + ' m'); }
       Object.keys(pl.change).forEach(function(i){ if (!rung[i] && dist(p, q[i]) <= 500){ rung[i] = 1; buzz(); toast('🔁 ' + pl.names[i] + ' aane wala hai: ' + pl.change[i] + ' Line pakdo'); } });
       if (best > 2000) return show('⚠️ Aap chune hue raaste se door ho (' + (best/1000).toFixed(1) + ' km)');
       var m = dist(p, q[next]); for (var j = next; j < n; j++) m += dist(q[j], q[j+1]);
@@ -264,6 +266,7 @@
       if (live && !(s.arrivedAt > go.at) && !(s.stoppedAt > go.at)) auto();
     });
   }
+  window.metroPos = pos; window.metroLoad = load;
   window.metroOpen = function(){
     var c = get('ks_metro3'), names = window.metroNames();
     var opts = function(v){ return '<option value="">— Station chuno —</option>' + names.map(function(x){ return '<option' + (x === v ? ' selected' : '') + '>' + x + '</option>'; }).join(''); };
