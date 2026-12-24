@@ -152,6 +152,7 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
           t.cyc = { slot, done: 0, last: 0, n: 0, mids: [] }; dirty = true;
         }
         const c = t.cyc; if (!c || c.done) continue;
+        if (t.mute === Math.floor(n / DAY)) continue;                      // said "Nahi" today: nothing more today
         if (c.snz) { if (n < c.snz) continue; }                              // "3" = remind later
         else if (c.n && (n - c.last < t.repeat || quiet(d.cfg, n))) continue;
         const esc = optOf(d.cfg).esc;
@@ -201,7 +202,7 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
       if (!t) t = open.sort((a, b) => b.cyc.last - a.cyc.last)[0];
       if (!t) return null;
       if (t.cyc.done) return 'ℹ️ *' + t.title + '* pehle hi complete mark hai.';
-      awaiting.delete(key);
+      awaiting.delete(key); delete t.mute;
       const left = open.filter(x => x.id !== t.id).length, more = left ? '\n\n📋 Aur ' + left + ' task pending hain.' : '';
       if (later) {
         const a = (later[1] || '60').toLowerCase(), v = parseInt(a, 10);
@@ -220,9 +221,11 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
         return (yes ? '✅ *' + t.title + '* complete mark ho gaya.' : '👍 Jawab mil gaya.') + (line ? '\n' + line : '') + (t.freq === 'once' ? '' : '\nAgli baar apne time par alert aayega.') + more;
       }
       t.cyc.last = n; awaiting.set(key, { id: t.id, at: n });
+      const stop = t.onNo !== 'repeat';
+      if (stop) { t.mute = Math.floor(n / DAY); t.cyc.snz = t.freq === 'once' ? (t.mute + 1) * DAY + (t.cyc.slot % DAY) : 1e12; }   // 1e12 = silent until the next round
       await store(d);
       const line = await record(t, false);
-      return '⏳ Theek hai. *' + t.title + '* ka alert ' + t.repeat + ' minute baad dobara aayega.' + (line ? '\n' + line : '') + '\n\n✍️ *Kyun nahi hua?* Wajah likh do (0 = chhodo).' + more;
+      return '⏳ Theek hai. *' + t.title + '*' + (stop ? ' ka reminder aaj ab nahi aayega.' : ' ka alert ' + t.repeat + ' minute baad dobara aayega.') + (line ? '\n' + line : '') + '\n\n✍️ *Kyun nahi hua?* Wajah likh do (0 = chhodo).' + more;
     });
   }
   /* the text that follows a "2" */
@@ -301,7 +304,7 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
 
   function clean(x) {
     const t = { title: String(x.title || '').trim().slice(0, 100), note: String(x.note || '').trim().slice(0, 300), freq: ['once', 'daily', 'weekly', 'monthly', 'hourly'].includes(x.freq) ? x.freq : 'daily',
-      time: String(x.time || ''), date: '', dom: 0, days: [], every: 0, end: '', repeat: Math.min(1440, Math.max(5, Math.round(+x.repeat) || 30)) };
+      time: String(x.time || ''), onNo: x.onNo === 'repeat' ? 'repeat' : 'stop', date: '', dom: 0, days: [], every: 0, end: '', repeat: Math.min(1440, Math.max(5, Math.round(+x.repeat) || 30)) };
     if (!t.title) fail('Task ka naam likho.');
     if (hmM(t.time) < 0) fail('Time chuno.');
     if (t.freq === 'once') { if (isNaN(dateD(x.date))) fail('Date chuno.'); t.date = x.date; }
@@ -333,7 +336,7 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
     if (old) {
       const newTo = (old.to || '') !== t.to;
       const moved = ['freq', 'time', 'date', 'dom', 'days', 'every', 'end'].some(k => JSON.stringify(old[k]) !== JSON.stringify(t[k]));
-      Object.assign(old, t); t = old; if (moved) { old.since = n; old.cyc = null; old.on = true; }
+      Object.assign(old, t); t = old; if (moved) { old.since = n; old.cyc = null; old.on = true; delete old.mute; }
       else if (newTo && old.cyc && !old.cyc.done) Object.assign(old.cyc, { n: 0, last: 0, mids: [], to: '' });   // pending round goes to the new number
     } else {
       if (d.tasks.length >= 40) fail('Zyada se zyada 40 task.');
@@ -365,7 +368,7 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
       } else {
         const t = d.tasks.find(x => x.id === r.id); if (!t) fail('Task nahi mila.');
         if (r.action === 'flowDelete') d.tasks = d.tasks.filter(x => x !== t);
-        if (r.action === 'flowToggle') { t.on = !t.on; if (t.on) { t.since = n; t.cyc = null; } }
+        if (r.action === 'flowToggle') { t.on = !t.on; if (t.on) { t.since = n; t.cyc = null; delete t.mute; } }
         if (r.action === 'flowDone' && t.cyc && !t.cyc.done) { t.cyc.done = 1; log(t, t.cyc.slot, 1, n); if (t.freq === 'once') t.on = false; await record(t, true); }
       }
       await store(d);

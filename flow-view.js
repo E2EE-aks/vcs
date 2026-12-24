@@ -39,7 +39,7 @@
     return '<div class="card" style="margin-top:10px"><b>' + esc(t.title) + '</b>' + (t.note ? '<div class="muted">' + esc(t.note) + '</div>' : '') +
       '<div class="muted">📲 ' + (t.userName ? esc(t.userName) + ' · ' : '') + esc(t.to || (F.d.cfg.to || F.d.def || 'number set nahi')) + '</div>' +
       (t.link ? '<div class="muted">🔗 ' + ({ att:'Attendance', work:'Work', everyday:'Everyday Task', exp:'Expense' })[t.link] + '</div>' : '') +
-      '<div class="muted">' + esc(when(t)) + ' · na hone par har ' + repLb(t.repeat) + '</div><div>' + state(t) + '</div>' + (t.cyc && !t.cyc.done && t.cyc.why ? '<div class="muted">💬 ' + esc(t.cyc.why) + '</div>' : '') + (h ? '<div class="muted" style="font-size:12px">' + h + '</div>' : '') +
+      '<div class="muted">' + esc(when(t)) + ' · jawab na mile to har ' + repLb(t.repeat) + '</div><div>' + state(t) + '</div>' + (t.cyc && !t.cyc.done && t.cyc.why ? '<div class="muted">💬 ' + esc(t.cyc.why) + '</div>' : '') + (h ? '<div class="muted" style="font-size:12px">' + h + '</div>' : '') +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' + (t.cyc && !t.cyc.done ? b('done', '✅ Ho gaya') : '') + b('edit', '✏️ Edit') + b('toggle', t.on ? '⏸ Band' : '▶️ Chalu') + b('del', '🗑') + '</div></div>';
   }
   function field(lb, html, id){ return '<label' + (id ? ' id="' + id + '"' : '') + ' style="display:block;margin-top:10px"><span class="muted">' + lb + '</span>' + html + '</label>'; }
@@ -60,7 +60,8 @@
       field('Kitne ghante me', '<select class="input" id="flEvery">' + [1,2,3,4,6,8,12].map(function(n){ return opt(n, n + ' ghante', t.every || 2); }).join('') + '</select>', 'flWEvery') +
       field('Time (ghanta : minute)', '<input type="time" class="input" id="flTime" value="' + esc(t.time || '09:00') + '">') +
       field('Kab tak', '<input type="time" class="input" id="flEnd" value="' + esc(t.end || '18:00') + '">', 'flWEnd') +
-      field('Complete na ho to dobara alert', '<select class="input" id="flRep">' + REP.map(function(m){ return opt(m, 'har ' + repLb(m), t.repeat || 30); }).join('') + '</select>') +
+      field('"Nahi" bolne par', '<select class="input" id="flNo">' + opt('stop', 'Aaj reminder band', t.onNo || 'stop') + opt('repeat', 'Dobara puchte raho', t.onNo || 'stop') + '</select>') +
+      field('Jawab na mile to dobara alert', '<select class="input" id="flRep">' + REP.map(function(m){ return opt(m, 'har ' + repLb(m), t.repeat || 30); }).join('') + '</select>') +
       '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" class="btn" data-a="save">Save</button><button type="button" class="btn ghost" data-a="cancel">Cancel</button></div></div>';
   }
   function show(){
@@ -90,7 +91,7 @@
     show();
   }
   function read(){
-    return { id: F.edit.id, link: el('flLink').value, emp: el('flEmp').value, cat: el('flCat').value, user: el('flUser').value, to: el('flNum').value, title: el('flTitle').value, note: el('flNote').value, freq: el('flFreq').value, date: el('flDate').value, dom: el('flDom').value,
+    return { id: F.edit.id, onNo: el('flNo').value, link: el('flLink').value, emp: el('flEmp').value, cat: el('flCat').value, user: el('flUser').value, to: el('flNum').value, title: el('flTitle').value, note: el('flNote').value, freq: el('flFreq').value, date: el('flDate').value, dom: el('flDom').value,
       days: [].map.call(F.box.querySelectorAll('.flDay:checked'), function(c){ return +c.value; }), every: el('flEvery').value, time: el('flTime').value, end: el('flEnd').value, repeat: el('flRep').value };
   }
   function click(e){
