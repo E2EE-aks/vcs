@@ -8979,6 +8979,15 @@ async function dualSetup(){
   });
   lu.addEventListener('focus', showSug); lu.addEventListener('click', showSug); lu.addEventListener('input', showSug); lu.addEventListener('blur', hideSug);
   lu.addEventListener('input', () => { const v = lu.value.trim(); box.classList.toggle('hidden', !/^(\+?91)?[6-9]\d{9}$/.test(v)); if (v !== sentTo){ sentTo = ''; otp.value = ''; otp.classList.add('hidden'); btn.textContent = '📲 OTP se login'; } });
+  const paste = document.createElement('button'); paste.type = 'button'; paste.className = 'btn ghost hidden'; paste.textContent = '📋 Code paste karo'; paste.style.cssText = 'width:100%;margin-bottom:8px';
+  otp.insertAdjacentElement('afterend', paste);
+  new MutationObserver(() => paste.classList.toggle('hidden', otp.classList.contains('hidden'))).observe(otp, { attributes:true, attributeFilter:['class'] });
+  const auto = () => { otp.value = otp.value.replace(/\D/g, '').slice(0, 6); if (otp.value.length === 6 && sentTo && !btn.disabled) btn.click(); };
+  otp.removeAttribute('maxlength'); otp.addEventListener('input', auto);
+  paste.onclick = async () => {
+    try { const m = (await navigator.clipboard.readText()).match(/\b\d{6}\b/); if (!m) return toast('Copy kiya hua 6 digit code nahi mila', true); otp.value = m[0]; auto(); }
+    catch(e){ otp.focus(); toast('Box par lamba dabakar Paste karo', true); }
+  };
   otp.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); btn.click(); } });
   btn.onclick = async () => {
     const phone = lu.value.trim(); $('#loginErr').classList.add('hidden'); btn.disabled = true;

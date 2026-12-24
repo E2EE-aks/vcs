@@ -4640,8 +4640,8 @@ function dualSend_(req) {
     var d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + ':' + Date.now(), Utilities.Charset.UTF_8);
     var otp = String(((d[0] & 255) * 65536 + (d[1] & 255) * 256 + (d[2] & 255)) % 900000 + 100000);
     cache.put('dual_otp_' + phone, hashOtp_(otp), OTP_TTL); cache.remove('dual_tries_' + phone);
-    var msg = 'Aapka login OTP ' + otp + ' hai. 10 minute tak valid. Kisi ko mat batana.';
-    try { MailApp.sendEmail({ to: t.d.email, subject: 'Login OTP', body: msg }); } catch (e) { console.warn('dual mail: ' + e.message); }
+    var msg = 'Your verification code is:\n\n' + otp + '\n\nUse this code to sign in. It expires in 10 minutes. Do not share it with anyone.';
+    try { MailApp.sendEmail({ to: t.d.email, subject: 'Your verification code', body: msg }); } catch (e) { console.warn('dual mail: ' + e.message); }
   }
   return { ok: true };   // same answer for unknown numbers
 }
