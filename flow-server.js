@@ -59,8 +59,10 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
   }
   const quiet = (cfg, n) => { const a = hmM(cfg.qFrom), b = hmM(cfg.qTo), x = n % DAY; if (a < 0 || b < 0 || a === b) return false; return a < b ? x >= a && x < b : x >= a || x < b; };
   const log = (t, slot, done, at) => { t.hist = [{ slot, done, at }].concat(t.hist || []).slice(0, 10); };
+  const ASK = { att: ['Aaj present ho?', 'Haan (Present)', 'Nahi (Absent)'], exp: ['Kharch ho gaya?', 'Haan (amount puchunga)', 'Nahi'] };
+  const askOf = t => ASK[t.link] || ['Kya task complete hua?', 'Haan', 'Nahi'];
   const alertText = (t, c) => (c.n ? '🔁 *Reminder ' + (c.n + 1) + '*' : '🔔 *Flow alert*') + (t.userName ? '\n\n👤 ' + t.userName : '') + '\n\n📌 *' + t.title + '*' + (t.note ? '\n📝 ' + t.note : '') + '\n🕒 ' + fmt(c.slot)
-    + '\n\n*Kya task complete hua?*\n1️⃣ Haan\n2️⃣ Nahi\n3️⃣ Baad me yaad dilao (*3 30* = 30 minute, *3 2 ghante*, *3 kal*)\n\n_1, 2 ya 3 bhejo. Ek se zyada task pending hon to is message ko Reply karke bhejo._';
+    + '\n\n*' + askOf(t)[0] + '*\n1️⃣ ' + askOf(t)[1] + '\n2️⃣ ' + askOf(t)[2] + '\n3️⃣ Baad me yaad dilao (*3 30* = 30 minute, *3 2 ghante*, *3 kal*)\n\n_1, 2 ya 3 bhejo. Ek se zyada task pending hon to is message ko Reply karke bhejo._';
   const who = t => t.userName ? '👤 ' + t.userName + '\n' : '';
   const optOf = cfg => ({ done: cfg.done !== false, esc: cfg.esc === undefined ? 3 : cfg.esc, sum: cfg.sum === undefined ? '21:00' : cfg.sum });
   const adminNo = async d => { let def = ''; try { def = String((await defTo()) || ''); } catch (e) {} return full(d.cfg.to || def); };
@@ -69,6 +71,71 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
     try { const a = await adminNo(d); if (!a || same(a, t.cyc && t.cyc.to)) return; await WA.sendText('ADMIN', a, text); }
     catch (e) { warn('Flow admin note', e && e.message); }
   }
+  /* ---------- link with the website: a Haan / Nahi is also written into that feature ---------- */
+  const LINKS = { att: 'Attendance', work: 'Work', everyday: 'Everyday Task', exp: 'Expense' };
+  const autoLink = title => /attendance|hazri|haziri|\bpresent\b/i.test(title) ? 'att' : /expense|kharch/i.test(title) ? 'exp' : /\bwork\b|\bkaam\b/i.test(title) ? 'work' : '';
+  const isoOf = min => new Date(min * 60000).toISOString().slice(0, 10);
+  const G = globalThis;
+  function accountOfEmp(empId) {                                             // the account whose attendance register holds this employee
+    const sh = G.ownedSheet_('EMP', 7), last = sh.getLastRow(); if (last < 2) return '';
+    const row = sh.getRange(2, 1, last - 1, 7).getValues().find(r => String(r[0]).trim() === empId); if (!row) return '';
+    const owner = G.ownerOf_(row[6]);
+    for (const id of ['ADMIN'].concat(G.readUsers_().map(u => u.id))) { try { G.buildCtx_(id); } catch (e) { continue; } if (G.CTX.owner === owner) return id; }
+    return '';
+  }
+  /* yes = true / false. Returns a line for the WhatsApp answer ('' = nothing to record). */
+  async function record(t, yes, why) {
+    const c = t.cyc, date = isoOf(c.slot), acc = t.user || 'ADMIN';
+    try {
+      if (t.link === 'att') return await withWb(() => {
+        const a = accountOfEmp(t.emp); if (!a) throw new Error('Employee nahi mila.');
+        G.buildCtx_(a);
+        const yr = G.publicSettings_(G.readSettings_()).year, y = +date.slice(0, 4);
+        if (yr && Number(yr) !== y) throw new Error('Attendance register ' + yr + ' ka hai.');
+        G.setAttendance_({ emp: t.emp, entries: [{ month: +date.slice(5, 7), day: +date.slice(8), code: yes ? 'P' : 'A' }] });
+        return '🗓 Attendance: *' + (yes ? 'Present' : 'Absent') + '* (' + date.split('-').reverse().join('-') + ')';
+      });
+      if (t.link === 'work') {
+        const W = G.WA_TOOLS_; if (!W) throw new Error('Work record band hai.');
+        const id = ('fl' + t.id + c.slot.toString(36)).slice(0, 24), list = await W.workGet(acc), old = list.find(x => x.id === id);
+        const item = { id, title: t.title, note: (t.note ? t.note + '\n' : '') + (yes ? 'Flow se complete' : 'Flow: nahi hua' + (why ? ' — ' + why : '')), date, done: yes, at: now() };
+        if (old) Object.assign(old, item); else list.unshift(item);
+        await W.workSave(acc, list);
+        return '🛠 Work record: *' + (yes ? 'Done' : 'Pending') + '*';
+      }
+      if (t.link === 'everyday') return await withWb(() => {
+        G.buildCtx_(acc);
+        let list = []; try { list = JSON.parse(P().getProperty('EVT_' + acc) || '[]'); } catch (e) {}
+        const norm = s => String(s || '').trim().toLowerCase(), ev = list.find(x => norm(x.name || x.title) === norm(t.title));
+        if (!ev) throw new Error('Everyday Task me "' + t.title + '" naam ka task nahi mila.');
+        G.evMark_({ date, id: ev.id, v: yes ? 'Y' : 'N' });
+        return '✔️ Everyday Task: *' + (yes ? 'Yes' : 'No') + '*';
+      });
+    } catch (e) { warn('Flow record', e && e.message); return '⚠️ ' + LINKS[t.link] + ' me record nahi hua: ' + ((e && e.message) || e); }
+    return '';
+  }
+  /* expense: the amount that follows a "1". Cut from the user's own ledger account, like the WhatsApp helper does. */
+  async function spend(t, date, amount, note) {
+    const acc = t.user || 'ADMIN', cat = t.cat || 'Other';
+    try {
+      return await withWb(() => {
+        G.buildCtx_(acc);
+        const a = G.getAccount_(acc, G.readSettings_().values) || {}, accs = G.readLgAccounts_();
+        let bind = {}; try { bind = (JSON.parse(P().getProperty('WA_BOT_CFG') || '{}') || {}).bind || {}; } catch (e) {}
+        const led = (Object.values(bind).find(b => b && b.acc === acc && b.led) || {}).led;
+        const want = [led, a.name, a.username].map(x => String(x || '').trim().toLowerCase()).filter(Boolean);
+        const L = accs.find(x => want.includes(String(x.name).trim().toLowerCase())) || (accs.length === 1 ? accs[0] : null) || accs.find(x => /^bank$/i.test(x.type));
+        if (L) G.addLgEntry_({ date, from: L.id, to: 'C:' + cat, amount, note }); else G.addExpense_({ date, category: cat, amount, note });
+        return '💸 Expense: *₹' + amount + '* (' + cat + ')' + (L ? ' · ' + L.name + ' se' : '');
+      });
+    } catch (e) { warn('Flow expense', e && e.message); return '⚠️ Expense record nahi hua: ' + ((e && e.message) || e); }
+  }
+  /* dropdown values for the app */
+  const choices = () => withWb(() => {
+    const emps = G.readEmployees_(true).map(e => ({ id: e.id, name: e.name }));
+    G.buildCtx_('ADMIN');
+    return { emps, cats: G.readCategories_().filter(c => c.type === 'Expense').map(c => c.name) };
+  });
   const awaiting = new Map();                                                // number -> task we asked "why not?"
 
   async function tick() {
@@ -143,15 +210,19 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
         return '⏰ Theek hai. *' + t.title + '* ' + fmt(until) + ' par yaad dilaunga.' + more;
       }
       delete t.cyc.snz;
-      if (['1', 'yes', 'haan', 'han', 'done'].includes(word)) {
+      const yes = ['1', 'yes', 'haan', 'han', 'done'].includes(word);
+      if (yes || t.link === 'att') {                                       // attendance: "Nahi" is an answer too (Absent)
         t.cyc.done = 1; log(t, t.cyc.slot, 1, n); if (t.freq === 'once') t.on = false;
         await store(d);
-        if (optOf(d.cfg).done) await tell(d, t, '✅ *Task complete*\n\n' + who(t) + '📌 ' + t.title + '\n🕒 ' + fmt(n));
-        return '✅ *' + t.title + '* complete mark ho gaya.' + (t.freq === 'once' ? '' : ' Agli baar apne time par alert aayega.') + more;
+        let line = await record(t, yes);
+        if (yes && t.link === 'exp') { awaiting.set(key, { id: t.id, at: n, exp: isoOf(t.cyc.slot) }); line = '💸 *Kitna kharch hua?* Amount likho, jaise *120 chai* (0 = chhodo).'; }
+        if (optOf(d.cfg).done) await tell(d, t, (yes ? '✅ *Task complete*' : '❌ *Absent*') + '\n\n' + who(t) + '📌 ' + t.title + '\n🕒 ' + fmt(n) + (line && t.link !== 'exp' ? '\n' + line : ''));
+        return (yes ? '✅ *' + t.title + '* complete mark ho gaya.' : '👍 Jawab mil gaya.') + (line ? '\n' + line : '') + (t.freq === 'once' ? '' : '\nAgli baar apne time par alert aayega.') + more;
       }
       t.cyc.last = n; awaiting.set(key, { id: t.id, at: n });
       await store(d);
-      return '⏳ Theek hai. *' + t.title + '* ka alert ' + t.repeat + ' minute baad dobara aayega.\n\n✍️ *Kyun nahi hua?* Wajah likh do (0 = chhodo).' + more;
+      const line = await record(t, false);
+      return '⏳ Theek hai. *' + t.title + '* ka alert ' + t.repeat + ' minute baad dobara aayega.' + (line ? '\n' + line : '') + '\n\n✍️ *Kyun nahi hua?* Wajah likh do (0 = chhodo).' + more;
     });
   }
   /* the text that follows a "2" */
@@ -160,10 +231,17 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
     if (!w || quoted || menuOpen || !raw || /^help$/i.test(raw)) return Promise.resolve(null);
     awaiting.delete(key);
     if (nowM() - w.at > 15) return Promise.resolve(null);
+    if (w.exp) {
+      const m = /^(?:₹|rs\.?\s*)?(\d+(?:\.\d{1,2})?)(?:\s+(.*))?$/i.exec(raw.replace(/(\d),(?=\d)/g, '$1'));
+      if (raw === '0') return Promise.resolve('👍 Theek hai, expense record nahi kiya.');
+      if (!m || !(+m[1] > 0)) return Promise.resolve(null);                 // not an amount: an ordinary message
+      return lock(async () => { const d = await load(), t = d.tasks.find(x => x.id === w.id); return t ? spend(t, w.exp, +m[1], (m[2] || t.title).slice(0, 200)) : null; });
+    }
     if (raw === '0') return Promise.resolve('👍 Theek hai.');
     return lock(async () => {
       const d = await load(), t = d.tasks.find(x => x.id === w.id); if (!t || !t.cyc || t.cyc.done) return null;
       t.cyc.why = raw.slice(0, 200); await store(d);
+      if (t.link === 'work') await record(t, false, t.cyc.why);
       await tell(d, t, '❌ *Task nahi hua*\n\n' + who(t) + '📌 ' + t.title + '\n💬 ' + t.cyc.why);
       return '📝 Wajah likh li.';
     });
@@ -216,7 +294,7 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
         const s = await saveTask(d, t);
         await store(d);
         const kab = { once: s.date.split('-').reverse().join('-'), daily: 'Roz', weekly: s.days.map(i => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][i]).join(', '), monthly: 'Har mahine ' + s.dom + ' tarikh', hourly: 'Har ' + s.every + ' ghante (18:00 tak)' }[s.freq];
-        return '✅ *Flow task ban gaya*\n\n📌 ' + s.title + '\n' + who(s) + '🗓 ' + kab + ' · ' + s.time + (s.to ? '\n📲 ' + s.to : '') + '\n\n_Galat ho to app me Profile → Flow se badlo._';
+        return '✅ *Flow task ban gaya*\n\n📌 ' + s.title + '\n' + who(s) + '🗓 ' + kab + ' · ' + s.time + (s.to ? '\n📲 ' + s.to : '') + (s.link ? '\n🔗 ' + LINKS[s.link] + ' me record hoga' : '') + '\n\n_Galat ho to app me Profile → Flow se badlo._';
       } catch (e) { return '❌ ' + ((e && e.message) || e); }
     });
   }
@@ -242,6 +320,15 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
       t.user = u.id; t.userName = u.name; t.to = t.to || u.wa;
       if (!t.to) fail(u.name + ' ka number saved nahi hai. "Kis number par" me number likho.');
     }
+    t.link = input.link === undefined || input.link === 'auto' ? autoLink(t.title) : (LINKS[input.link] ? input.link : '');
+    t.emp = ''; t.cat = String(input.cat || '').slice(0, 60);
+    if (t.link === 'att') {
+      const emps = (await choices()).emps, first = t.userName.trim().split(/\s+/)[0].toLowerCase();
+      const e = emps.find(v => v.id === input.emp) || (t.user ? emps.find(v => first && String(v.name).toLowerCase().split(/\s+/).includes(first)) : null)
+        || (!t.user ? await withWb(() => { G.buildCtx_('ADMIN'); return G.readEmployees_()[0]; }) : null);
+      if (!e) fail('Attendance ke liye "Employee" chuno (app me Profile → Flow).');
+      t.emp = e.id;
+    }
     if (t.to && (t.to.length < 11 || t.to.length > 15)) fail('Number galat hai. 10 digit ka mobile number likho.');
     if (old) {
       const newTo = (old.to || '') !== t.to;
@@ -255,7 +342,7 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
     return t;
   }
 
-  const view = async d => { let def = '', list = []; try { def = String((await defTo()) || ''); } catch (e) {} try { list = await users(); } catch (e) { warn('Flow users', e && e.message); } return { ok: true, tasks: d.tasks, cfg: d.cfg, def, users: list, wa: !!WA.isOpen('ADMIN') }; };
+  const view = async d => { let def = '', list = []; try { def = String((await defTo()) || ''); } catch (e) {} try { list = await users(); } catch (e) { warn('Flow users', e && e.message); } let ch = { emps: [], cats: [] }; try { ch = await choices(); } catch (e) { warn('Flow choices', e && e.message); } return { ok: true, tasks: d.tasks, cfg: d.cfg, def, users: list, emps: ch.emps, cats: ch.cats, wa: !!WA.isOpen('ADMIN') }; };
 
   async function route(r) {
     const uid = globalThis.checkToken_(r.token); if (!uid) globalThis.fail_('Session expired. Please log in again.', 'AUTH');
@@ -279,7 +366,7 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
         const t = d.tasks.find(x => x.id === r.id); if (!t) fail('Task nahi mila.');
         if (r.action === 'flowDelete') d.tasks = d.tasks.filter(x => x !== t);
         if (r.action === 'flowToggle') { t.on = !t.on; if (t.on) { t.since = n; t.cyc = null; } }
-        if (r.action === 'flowDone' && t.cyc && !t.cyc.done) { t.cyc.done = 1; log(t, t.cyc.slot, 1, n); if (t.freq === 'once') t.on = false; }
+        if (r.action === 'flowDone' && t.cyc && !t.cyc.done) { t.cyc.done = 1; log(t, t.cyc.slot, 1, n); if (t.freq === 'once') t.on = false; await record(t, true); }
       }
       await store(d);
       return view(d);
