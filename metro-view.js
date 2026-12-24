@@ -10,7 +10,44 @@
   var at = function(i){ return fix[i] || [S_[i][1], S_[i][2]]; };
   var dist = function(a, b){ var k = Math.PI / 180; return 6371000 * Math.hypot((b[0]-a[0])*k, (b[1]-a[1])*k*Math.cos(a[0]*k)); };
   var el = function(id){ return box && box.querySelector('#' + id); };
-  var show = function(h){ state = h; var x = el('mtOut'); if (x) x.innerHTML = h; };
+  var show = function(h){ state = h; var x = el('mtOut'); if (x) x.innerHTML = h; move(); };
+
+  /* chalti hui train: SVG + route line par position */
+  var TRAIN = '<svg viewBox="0 0 120 48" aria-hidden="true"><path d="M4 8h82c16 0 30 14 30 26v4H4z" fill="#e5e7eb"/><path d="M4 28h108c2 2 4 4 4 6H4z" fill="#dc2626"/><g fill="#1e3a8a"><rect x="12" y="13" width="18" height="12" rx="3"/><rect x="36" y="13" width="18" height="12" rx="3"/><rect x="60" y="13" width="18" height="12" rx="3"/><path d="M84 13h6c7 1 13 6 16 12H84z"/></g><circle cx="113" cy="35" r="2.5" fill="#fde047"/>' +
+    [20,40,80,100].map(function(x){ return '<g class="mt-wh" style="transform-origin:' + x + 'px 40px"><circle cx="' + x + '" cy="40" r="6" fill="#111827"/><path d="M' + (x-4) + ' 40h8M' + x + ' 36v8" stroke="#9ca3af" stroke-width="1.5"/></g>'; }).join('') + '</svg>';
+  (function(){
+    var st = document.createElement('style');
+    st.textContent = '.mt-hero{position:relative;overflow:hidden;border-radius:18px;padding:12px 14px 0;color:#fff;background:linear-gradient(160deg,#7f1d1d,#dc2626)}.mt-hero h3{margin:0;color:#fff}'
+      + '.mt-run{height:56px;position:relative}.mt-run svg{position:absolute;bottom:4px;width:128px;left:-130px;animation:mtRun 4s linear infinite}'
+      + '.mt-rail{height:8px;margin:0 -14px;background:repeating-linear-gradient(90deg,#fecaca 0 14px,transparent 14px 24px);border-top:3px solid #fff;animation:mtRail .5s linear infinite}'
+      + '.mt-wh{animation:mtSpin .6s linear infinite}'
+      + '.mt-line{position:relative;height:56px;margin:12px 20px 4px}.mt-line .bg,.mt-line .done{position:absolute;left:0;top:38px;height:8px;border-radius:8px;background:var(--line)}.mt-line .bg{width:100%}.mt-line .done{width:0;background:#dc2626;transition:width 1.5s}'
+      + '.mt-line i{position:absolute;top:36px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:var(--card);border:3px solid #dc2626;box-sizing:border-box}'
+      + '.mt-line .me{position:absolute;top:8px;left:0;width:60px;margin-left:-30px;transition:left 1.5s}.mt-line .me svg{display:block;width:60px;animation:mtBob .5s ease-in-out infinite alternate}'
+      + '.mt-ends{display:flex;justify-content:space-between;gap:10px;font-size:12px;font-weight:700}.mt-ends span:last-child{text-align:right}'
+      + '#mtOut{margin:10px 0;padding:12px;border-radius:16px;text-align:center;background:var(--soft2)}'
+      + '.mt-btns{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px}'
+      + '@keyframes mtRun{to{left:100%}}@keyframes mtRail{to{background-position:-24px 0}}@keyframes mtSpin{to{transform:rotate(360deg)}}@keyframes mtBob{to{transform:translateY(-2px)}}'
+      + '@media (prefers-reduced-motion:reduce){.mt-hero *,.mt-line *{animation:none!important}.mt-run svg{left:30%}}';
+    document.head.appendChild(st);
+  })();
+  function move(){
+    var line = el('mtLine'); if (!line) return;
+    var c = get('ks_metro'), step = c.to > c.from ? 1 : -1, total = 0;
+    for (var i = c.from; i !== c.to; i += step) total += dist(at(i), at(i + step));
+    var t = el('mtOut').textContent, km = /~([\d.]+) km/.exec(t), m = /~(\d+) m(?!\w)/.exec(t);
+    if (t.indexOf('aane wala') > -1 || t.indexOf('Aa gaya') > -1) line._p = 1;
+    else if (km || m) line._p = Math.max(0, Math.min(1, 1 - (km ? km[1] * 1000 : +m[1]) / total));
+    var pc = (line._p || 0) * 100 + '%';
+    line.querySelector('.done').style.width = pc; line.querySelector('.me').style.left = pc;
+  }
+  function route(){
+    var line = el('mtLine'), c = get('ks_metro'), n = Math.abs(c.to - c.from), dots = '';
+    for (var i = 0; i <= n; i++) dots += '<i style="left:' + (n ? i * 100 / n : 0) + '%"></i>';     // dots barabar doori par
+    line._p = 0; line.innerHTML = '<div class="bg"></div><div class="done"></div>' + dots + '<div class="me">' + TRAIN + '</div>';
+    el('mtEnds').innerHTML = '<span>' + S_[c.from][0] + '</span><span>' + S_[c.to][0] + '</span>';
+    move();
+  }
 
   /* phone kis do station ke beech hai -> agla station, bache station aur km */
   function progress(p, from, to){
@@ -72,9 +109,13 @@
   window.metroOpen = function(){
     var c = get('ks_metro'); if (c.from === undefined) c = { from: 13, to: 0 }; put('ks_metro', c);
     var opts = function(v){ return S_.map(function(s, i){ return '<option value="' + i + '"' + (i === v ? ' selected' : '') + '>' + s[0] + '</option>'; }).join(''); };
-    box = openModal('<h3>🚇 Metro · Red Line</h3><p class="muted">Start station</p><select class="input" id="mtFrom">' + opts(c.from) + '</select><p class="muted" style="margin-top:8px">End station (jahan utarna hai)</p><select class="input" id="mtTo">' + opts(c.to) + '</select>' +
-      '<div id="mtOut" style="text-align:center;margin:16px 0">' + state + '</div><div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="mtGo">▶ Start</button><button type="button" class="btn ghost" id="mtStop">■ Stop</button><button type="button" class="btn ghost" id="mtTest">📳 Test</button></div>' +
-      '<button type="button" class="btn soft sm" id="mtFix" style="margin-top:10px">📍 Main abhi End station par hu, location save karo</button><p class="muted" style="margin-top:8px;font-size:12px">' + (N ? 'Start dabane ke baad screen band kar sakte ho.' : 'Website/purani app me: app khuli aur screen on rakho.') + '</p>');
+    box = openModal('<div class="mt-hero"><h3>🚇 Metro · Red Line</h3><div class="mt-run">' + TRAIN + '</div><div class="mt-rail"></div></div>' +
+      '<p class="muted" style="margin-top:10px">🟢 Start station</p><select class="input" id="mtFrom">' + opts(c.from) + '</select><p class="muted" style="margin-top:8px">🔴 End station (jahan utarna hai)</p><select class="input" id="mtTo">' + opts(c.to) + '</select>' +
+      '<div class="mt-line" id="mtLine"></div><div class="mt-ends" id="mtEnds"></div><div id="mtOut">' + state + '</div>' +
+      '<div class="mt-btns"><button type="button" class="btn" id="mtGo">▶ Start</button><button type="button" class="btn ghost" id="mtStop">■ Stop</button><button type="button" class="btn ghost" id="mtTest">📳 Test</button></div>' +
+      '<button type="button" class="btn soft sm" id="mtFix" style="margin-top:10px;width:100%">📍 Main abhi End station par hu, location save karo</button><p class="muted" style="margin-top:8px;font-size:12px">' + (N ? 'Start dabane ke baad screen band kar sakte ho.' : 'Website/purani app me: app khuli aur screen on rakho.') + '</p>');
+    var md = box.querySelector('.modal'); md.style.maxHeight = '90vh'; md.style.overflowY = 'auto';
+    route();
     if (N){ watchNative(); }
     box.querySelector('.modal').addEventListener('click', function(e){
       var id = e.target.id;
@@ -87,6 +128,6 @@
         fix[i] = p; put('ks_metro_fix', fix); toast(S_[i][0] + ' ki location save ho gayi');
       }, function(){ toast('Location nahi mili', true); }, { enableHighAccuracy: true });
     });
-    box.querySelector('.modal').addEventListener('change', function(){ put('ks_metro', { from: +el('mtFrom').value, to: +el('mtTo').value }); if (watch !== null) start(); });
+    box.querySelector('.modal').addEventListener('change', function(){ put('ks_metro', { from: +el('mtFrom').value, to: +el('mtTo').value }); route(); if (watch !== null) start(); });
   };
 })();
