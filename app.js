@@ -1503,7 +1503,7 @@ function depProgHtml(){
   const col = { ok:'#16a34a', wait:'#f59e0b', bad:'#dc2626' }, ic = { ok:'✔', wait:'⏳', bad:'✖' };
   const head = p.state === 'success' ? `✅ Live — ${p.done}/${p.total}` : p.state === 'failure' ? `❌ Failed — ${p.done}/${p.total}` : `🟡 Going live… ${p.done}/${p.total}`;
   return `<div style="font-weight:800;font-size:calc(18px*var(--fs));margin-bottom:8px">${head}</div>
-    <div style="display:flex;gap:4px;margin-bottom:10px">${p.items.map(x => `<div style="flex:1;height:8px;border-radius:4px;background:${col[x.state]}${x.state === 'wait' ? ';opacity:.55' : ''}"></div>`).join('')}</div>
+    <div style="display:flex;gap:4px;margin-bottom:10px">${p.items.map(x => `<div class="db-seg ${x.state}" style="flex:1;height:12px;border-radius:6px;background-color:${col[x.state]}${x.state === 'wait' ? ';opacity:.55' : ''}"></div>`).join('')}</div>
     ${p.items.map(x => `<div class="l2">${ic[x.state]} ${esc(x.name)}</div>`).join('')}
     <div class="muted" style="margin-top:8px;font-size:calc(12.5px*var(--fs))">${esc(p.msg || '')} · <code>${esc(p.short || '')}</code>${p.state === 'pending' ? ' · updates by itself every 5 seconds' : ''}</div>`;
 }
