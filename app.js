@@ -1406,6 +1406,7 @@ function depTabs(){
   return `<div class="actions" style="margin-bottom:14px;flex-wrap:wrap;gap:8px">${[['deploy', '🚀 Deploy'], ['version', '📱 Version'], ['updates', '⬇️ Updates']].map(([k, l]) => `<button class="btn ${t === k ? '' : 'soft'}" onclick="depTab('${k}')">${l}</button>`).join('')}</div>`;
 }
 function depTab(k){
+  DEP.only = null;
   DEP.tab = k; render();
   if (k === 'version') verLoad(); else if (k === 'updates') updLoad(); else depLoad();
 }
@@ -1506,102 +1507,25 @@ function depProgHtml(){
     ${p.items.map(x => `<div class="l2">${ic[x.state]} ${esc(x.name)}</div>`).join('')}
     <div class="muted" style="margin-top:8px;font-size:calc(12.5px*var(--fs))">${esc(p.msg || '')} · <code>${esc(p.short || '')}</code>${p.state === 'pending' ? ' · updates by itself every 5 seconds' : ''}</div>`;
 }
+/* these deploy settings open one by one from Profile, each under its own heading */
+const DEPX = { wa:['📲','WhatsApp alerts','Website update aur VCS alerts'], lic:['🛡️','LIC alerts','LIC alert ka WhatsApp number'], bot:['🤖','WhatsApp helper','Kaun se number bot se baat kar sakte hain'],
+  hist:['🕘','File history & restore','Purana version wapas lao'], rd:['🔁','Manual deploy','Render par deploy karo'], log:['📜','Recent changes on GitHub','Aakhri commits aur files'] };
+function depOpen(k){ DEP.tab = 'deploy'; go('deploy'); DEP.only = k; render(); window.scrollTo(0, 0); }
+function depSplit(){   // the main deploy page: cards that moved to Profile are picked out of it
+  const t = document.createElement('template'); t.innerHTML = vDeployMain(); const moved = {};
+  [...t.content.children].forEach(c => { const h = (c.querySelector('h3') || {}).textContent || '';
+    const k = h.includes('File history') ? 'hist' : h.includes('Manual deploy') ? 'rd' : h.includes('Recent changes') ? 'log' : '';
+    if (k){ moved[k] = c.outerHTML; c.remove(); } });
+  return { main:t.innerHTML, moved };
+}
 function vDeploy(){
+  const k = DEP.only;
+  if (k && DEPX[k]){
+    const card = k === 'wa' ? vcsWaCard() : k === 'lic' ? licWaCard() : k === 'bot' ? waBotCard() : (p => p.moved[k] || p.main)(depSplit());
+    return `<div class="set-bar"><button type="button" class="btn ghost sm" onclick="go('profile')">← Profile</button><span class="set-bic">${DEPX[k][0]}</span><b>${esc(DEPX[k][1])}</b></div>` + card;
+  }
   const t = DEP.tab || 'deploy';
-  return depTabs() + (t === 'version' || t === 'updates' ? '' : vcsWaCard() + licWaCard() + waBotCard()) + (t === 'version' ? vVersion() : t === 'updates' ? vUpdates() : vDeployMain());
-}
-/* ---------- WhatsApp alerts for website updates + all VCS alerts (main admin only) ---------- */
-function vcsWaCard(){
-  if (!(isAdmin() && S.me && S.me.primary && !S.as)) return '';
-  const c = S.vcsWa || { on:true, up:true, mirror:true, to:'' };
-  if (!S.vcsWa && !S.vcsWaLoading){ S.vcsWaLoading = true; api('vcsWaGet').then(r => { S.vcsWa = r.cfg; S.vcsWaTo = r.to; S.vcsWaConn = !!r.connected; const e = $('#vcsWaBox'); if (e) e.outerHTML = vcsWaCard(); }).catch(() => {}).finally(() => { S.vcsWaLoading = false; }); }
-  return `<div class="card" id="vcsWaBox" style="margin-bottom:16px"><h3>📲 WhatsApp alerts <span class="muted" style="font-weight:500;font-size:calc(12.5px*var(--fs))">· website update + VCS alerts</span></h3>
-    <label class="tog" style="margin-bottom:8px"><input type="checkbox" id="vwOn" ${c.on ? 'checked' : ''}> Send alerts</label>
-    <label class="tog" style="margin-bottom:8px"><input type="checkbox" id="vwUp" ${c.up ? 'checked' : ''}> 🚀 Website update (kya naya hua: commit, files, kaun, kab)</label>
-    <label class="tog" style="margin-bottom:10px"><input type="checkbox" id="vwMir" ${c.mirror ? 'checked' : ''}> 🔔 VCS Management ke saare alerts (mail, chat, attendance, deploy / build fail)</label>
-    <div class="form-grid"><div class="field"><label>Send to (WhatsApp number)</label><input class="input" id="vwTo" type="tel" inputmode="tel" value="${esc(c.to)}" placeholder="${esc(S.vcsWaTo || '9876543210')}"></div></div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" onclick="vcsWaSave()">💾 Save</button><button class="btn ghost" onclick="vcsWaTest()">📨 Send test message</button></div>
-    <p class="muted" style="margin-top:10px;font-size:calc(12.5px*var(--fs))">Number khali chhodo to LIC alert wale number par jayega. Sent from the WhatsApp you linked in the WhatsApp tab; wo connected rehna chahiye.</p></div>`;
-}
-async function vcsWaSave(){
-  try{
-    const r = await api('vcsWaSet', { on:$('#vcsWaBox #vwOn').checked, up:$('#vcsWaBox #vwUp').checked, mirror:$('#vcsWaBox #vwMir').checked, to:$('#vcsWaBox #vwTo').value.trim() });
-    S.vcsWa = r.cfg; S.vcsWaTo = r.to; toast('✓ Saved · alerts go to ' + r.to);
-  }catch(e){ handleErr(e); }
-}
-async function vcsWaTest(){
-  try{ await vcsWaSave(); const r = await api('vcsWaTest'); toast('✓ Test message sent to ' + r.to); }catch(e){ handleErr(e); }
-}
-/* ---------- WhatsApp helper bot: which numbers may chat with it, and WHOSE data each number may fill (main admin only) ---------- */
-function waBotOpts(sel){
-  const P = S.waPeople || [];
-  return `<option value="NL" ${sel === 'NL' || (sel && sel.unl) ? 'selected' : ''}>🆕 New user · Login / Create account</option><option value="" ${sel === '' ? 'selected' : ''}>Default · Admin ka pehla employee</option>` + P.map((p, k) => `<option value="${k}" ${sel && sel.acc === p.acc && sel.emp === p.emp ? 'selected' : ''}>${esc(p.empName || '—')} · ${esc(p.accName)}</option>`).join('');
-}
-function waBotCard(){
-  if (!(isAdmin() && S.me && S.me.primary && !S.as)) return '';
-  const c = S.waBot || { on:true, nums:[], bind:{} }, bind = c.bind || {};
-  if (!S.waBot && !S.waBotLoading){ S.waBotLoading = true; api('waBotGet').then(r => { S.waBot = r.cfg; const e = $('#waBotBox'); if (e) e.outerHTML = waBotCard(); }).catch(() => {}).finally(() => { S.waBotLoading = false; }); }
-  if (!S.waPeople && !S.waPeopleLoading){ S.waPeopleLoading = true; api('waBotPeople').then(r => { S.waPeople = r.people || []; const e = $('#waBotBox'); if (e) e.outerHTML = waBotCard(); }).catch(() => {}).finally(() => { S.waPeopleLoading = false; }); }
-  const rows = c.nums.length ? c.nums.map((n, i) => `<div style="padding:8px 10px;border:1px solid var(--line,#e5e7eb);border-radius:10px;margin-bottom:8px">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px"><b>+${esc(n)}</b><button class="btn ghost" style="padding:4px 10px" onclick="waBotDel(${i})">🗑️ Remove</button></div>
-      <select class="input" onchange="waBotBind(${i}, this.value)" title="Ye number kiska data bhar sakta hai">${waBotOpts(bind[n] || '')}</select>
-      <input class="input" style="margin-top:6px" value="${esc((bind[n] || {}).led || '')}" placeholder="Ledger account ka naam jisme se paisa cut ho (khali = user ke naam wala account, warna My Account)" onchange="waBotLed(${i}, this.value)"></div>`).join('') : '<p class="muted" style="margin:6px 0">Koi number nahi hai. Neeche se add karo.</p>';
-  return `<div class="card" id="waBotBox" style="margin-bottom:16px"><h3>🤖 WhatsApp helper <span class="muted" style="font-weight:500;font-size:calc(12.5px*var(--fs))">· Expense / Attendance / Bill PDF WhatsApp se</span></h3>
-    <label class="tog" style="margin-bottom:10px"><input type="checkbox" id="wbOn" ${c.on ? 'checked' : ''} onchange="waBotSave()"> Helper ON (in numbers ke <b>help</b> message par reply)</label>
-    ${rows}
-    <div class="form-grid" style="margin-top:10px">
-      <div class="field"><label>Naya number add karo</label><input class="input" id="wbNew" type="tel" inputmode="tel" placeholder="9876543210" onkeydown="if(event.key==='Enter'){event.preventDefault();waBotAdd();}"></div>
-      <div class="field"><label>Ye number kiska data bhar sakta hai?</label><select class="input" id="wbWho">${waBotOpts('NL')}</select></div>
-    </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" onclick="waBotAdd()">➕ Add number</button></div>
-    <p class="muted" style="margin-top:10px;font-size:calc(12.5px*var(--fs))">Number se <b>help</b> bhejne par menu aata hai: <b>1 Expense · 2 Attendance · 3 Bill PDF · 4 VCS · 5 Rack · 6 Balance till today</b>. Expense / income us number ke <b>ledger account</b> me se cut / add hota hai (upar wale box me account ka naam likho). Har number sirf <b>apne</b> chune hue person / account ka data bhar sakta hai (attendance sirf us employee ki, expense sirf us account ke). Us account ko app me us section ka <b>edit</b> access hona chahiye. <b>🆕 New user</b> number se <b>help</b> bhejne par menu aata hai: <b>1 Login · 2 Create account</b> (login / account banne ke baad number apne aap us account se link ho jata hai). Dusre numbers ko reply nahi jayega. WhatsApp tab me WhatsApp connected rehna chahiye.</p></div>`;
-}
-function waBotPick(v){
-  if (v === 'NL') return { unl:true, acc:'', emp:'', label:'New user' };
-  if (v === '' || v === undefined || v === null) return null;
-  const p = (S.waPeople || [])[Number(v)]; return p ? { acc:p.acc, emp:p.emp, label:(p.empName || '') + ' · ' + p.accName } : null;
-}
-async function waBotPut(nums, bind){
-  const r = await api('waBotSet', { on:($('#waBotBox #wbOn') ? $('#waBotBox #wbOn').checked : true), nums, bind });
-  S.waBot = r.cfg; const e = $('#waBotBox'); if (e) e.outerHTML = waBotCard();
-}
-async function waBotAdd(){
-  try{
-    const v = ($('#waBotBox #wbNew').value || '').trim(); if (!v){ toast('Number likho'); return; }
-    const d = v.replace(/\D/g, ''); if (d.length < 8 || d.length > 15){ toast('Number sahi nahi lag raha'); return; }
-    const cur = (S.waBot && S.waBot.nums) || [];
-    if (cur.some(x => x === d)){ toast('Ye number pehle se hai'); return; }
-    const bind = Object.assign({}, (S.waBot && S.waBot.bind) || {}), pk = waBotPick($('#waBotBox #wbWho').value); if (pk) bind[d] = pk;
-    await waBotPut(cur.concat(d), bind); toast('✓ Number add ho gaya');
-  }catch(e){ handleErr(e); }
-}
-async function waBotBind(i, v){
-  try{
-    const cur = ((S.waBot && S.waBot.nums) || []).slice(), n = cur[i]; if (!n) return;
-    const bind = Object.assign({}, (S.waBot && S.waBot.bind) || {}), pk = waBotPick(v);
-    const led = (bind[n] || {}).led || '';
-    if (pk) bind[n] = Object.assign({}, pk, { led }); else if (led) bind[n] = { acc:'ADMIN', emp:'', label:'', led }; else delete bind[n];
-    await waBotPut(cur, bind); toast('✓ Saved · +' + n + (pk ? ' → ' + pk.label : ' → Default'));
-  }catch(e){ handleErr(e); }
-}
-async function waBotLed(i, v){
-  try{
-    const cur = ((S.waBot && S.waBot.nums) || []).slice(), n = cur[i]; if (!n) return;
-    const bind = Object.assign({}, (S.waBot && S.waBot.bind) || {});
-    bind[n] = Object.assign({ acc:'ADMIN', emp:'', label:'' }, bind[n] || {}, { led:String(v || '').trim() });
-    await waBotPut(cur, bind); toast('✓ Saved · +' + n + ' → ' + (bind[n].led || 'auto'));
-  }catch(e){ handleErr(e); }
-}
-async function waBotDel(i){
-  try{
-    const cur = ((S.waBot && S.waBot.nums) || []).slice(); if (!cur[i]) return;
-    if (!confirm('+' + cur[i] + ' hata du?')) return;
-    const bind = Object.assign({}, (S.waBot && S.waBot.bind) || {}); delete bind[cur[i]];
-    cur.splice(i, 1); await waBotPut(cur, bind); toast('✓ Number hata diya');
-  }catch(e){ handleErr(e); }
-}
-async function waBotSave(){
-  try{ await waBotPut((S.waBot && S.waBot.nums) || [], (S.waBot && S.waBot.bind) || {}); toast('✓ Saved'); }catch(e){ handleErr(e); }
+  return depTabs() + (t === 'version' ? vVersion() : t === 'updates' ? vUpdates() : depSplit().main);
 }
 function vDeployMain(){
   if (!DEP.st) return '<div class="card"><div class="empty-state">Loading…</div></div>';
@@ -2862,6 +2786,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(fals
 })();
 
 function go(v){
+  if (v === 'deploy' && typeof DEP !== 'undefined') DEP.only = null;
   if (v === 'settings') v = 'profile';   // Settings now lives inside Profile
   setMenu(false);
   if (v === 'chat' && S.view !== 'chat') S.chat.with = null;
@@ -5378,6 +5303,7 @@ function settingsHub(grid, groups = SET_GROUPS, tg = false){
     const movedHtml = manageRow + ((moved || movedX) ? `<section class="tg-grp"><div class="tg-gl">Moved here</div><div class="tg-card">${moved}${movedX}</div></section>` : '');
     const left = Object.keys(found).filter(k => !used.has(k) && setHere(k));
     return head + `<div class="set-search tg-search"><span aria-hidden="true">🔍</span><input id="setQ" type="search" class="input" placeholder="Search settings…" autocomplete="off" oninput="setFilter(this.value)"></div>` + cards + movedHtml +
+      (S.me && S.me.primary ? `<section class="tg-grp"><div class="tg-gl">Deploy &amp; alerts</div><div class="tg-card">${Object.keys(DEPX).map(k => `<button type="button" class="tg-item" data-q="${esc((DEPX[k][1] + ' ' + DEPX[k][2]).toLowerCase())}" onclick="depOpen('${k}')"><span class="tg-ic" style="--c:#6366f1">${DEPX[k][0]}</span><span class="tg-tx"><b>${esc(DEPX[k][1])}</b><small>${esc(DEPX[k][2])}</small></span></button>`).join('')}</div></section>` : '') +
       (left.length ? `<section class="tg-grp"><div class="tg-gl">More</div><div class="tg-card">${left.map(tgItem).join('')}</div></section>` : '') + '<div class="empty-state hidden" id="setNone">No setting matches your search</div>';
   };
   const search = `<div class="set-search"><span aria-hidden="true">🔍</span><input id="setQ" type="search" class="input" placeholder="Search settings…" autocomplete="off" oninput="setFilter(this.value)"></div>`;
