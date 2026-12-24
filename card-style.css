@@ -1,0 +1,76 @@
+/* Feature cards: har section ka apna rang. Hatana ho to index.html se is file ka link nikaal do. */
+body{--fa:var(--brand,#6366f1)}
+body[data-view="dashboard"]{--fa:#6366f1}
+body[data-view="attendance"]{--fa:#059669}
+body[data-view="expenses"]{--fa:#e11d48}
+body[data-view="work"]{--fa:#d97706}
+body[data-view="timetable"]{--fa:#0891b2}
+body[data-view="passwords"]{--fa:#7c3aed}
+body[data-view="links"]{--fa:#2563eb}
+body[data-view="lic"]{--fa:#b45309}
+body[data-view="vcs"]{--fa:#dc2626}
+body[data-view="rack"]{--fa:#0d9488}
+body[data-view="logins"]{--fa:#475569}
+body[data-view="pay"]{--fa:#16a34a}
+body[data-view="deploy"]{--fa:#9333ea}
+body[data-view="updates"]{--fa:#0284c7}
+body[data-view="config"]{--fa:#64748b}
+body[data-view="mail"]{--fa:#ea580c}
+body[data-view="version"]{--fa:#4f46e5}
+body[data-view="profile"]{--fa:#db2777}
+body[data-view="settings"]{--fa:#6366f1}
+body[data-view="catalog"]{--fa:#c026d3}
+body[data-view="everyday"]{--fa:#65a30d}
+body[data-view="ftp"]{--fa:#0369a1}
+body[data-view="panel"]{--fa:#4338ca}
+body[data-view="records"]{--fa:#be123c}
+body[data-view="statuses"]{--fa:#15803d}
+body[data-view="stockcount"]{--fa:#a16207}
+body[data-view="stocks"]{--fa:#047857}
+body[data-view="telegram"]{--fa:#0284c7}
+body[data-view="whatsapp"]{--fa:#16a34a}
+body[data-view="websites"]{--fa:#2563eb}
+body[data-view="ytdl"]{--fa:#dc2626}
+body[data-view="pdf2pics"]{--fa:#ea580c}
+body[data-view="pic2pdf"]{--fa:#e11d48}
+body[data-view="aitab"]{--fa:#8b5cf6}
+body[data-view="themetab"]{--fa:#db2777}
+
+/* Normal cards: upar rang ki patti + halka tint */
+html body #view .card:not(.kpi),html body .pn-card,html body .sc-card{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--fa) 11%,var(--card)),var(--card) 90px);
+  border:1px solid color-mix(in srgb,var(--fa) 22%,var(--line));
+  border-top:4px solid var(--fa);border-radius:20px;
+  box-shadow:0 10px 26px -14px color-mix(in srgb,var(--fa) 55%,transparent)}
+html body #view .card h3::before{content:"";flex:none;width:10px;height:22px;border-radius:6px;background:var(--fa);margin-right:-2px}
+html body #view .card h3{justify-content:flex-start}
+html body #view .card h3>:last-child:not(:first-child){margin-left:auto}
+html body .chat .card{background:var(--card);border-top-width:1px}
+
+/* Number (KPI) cards: poora rang */
+html body #view .card.kpi{--k:#4f46e5;background:linear-gradient(135deg,var(--k),color-mix(in srgb,var(--k) 68%,#000));border:0;border-radius:20px;color:#fff;box-shadow:0 12px 24px -12px var(--k)}
+html body #view .card.kpi.p{--k:#047857}html body #view .card.kpi.a{--k:#be123c}html body #view .card.kpi.w{--k:#b45309}
+html body #view .card.kpi.s{--k:#4338ca}html body #view .card.kpi.m{--k:#7e22ce}
+html body #view .kpi :is(.lbl,.val,.hint){color:#fff!important;position:relative;z-index:1}
+html body #view .kpi::after{background:#fff;opacity:.16;width:96px;height:96px}
+
+/* Settings tiles aur All Options tiles: rang-birange icon */
+html body .set-tile,html body .ga-go{--t:#6366f1;border:1px solid color-mix(in srgb,var(--t) 28%,var(--line));background:linear-gradient(150deg,color-mix(in srgb,var(--t) 13%,var(--card)),var(--card) 70%)}
+html body .ga-go{border-radius:20px}
+html body .set-ic,html body .ga-ic{display:grid;place-items:center;width:48px;height:48px;border-radius:16px;background:linear-gradient(135deg,color-mix(in srgb,var(--t) 30%,var(--card)),color-mix(in srgb,var(--t) 14%,var(--card)));box-shadow:0 6px 14px -8px var(--t)}
+html body .set-hub .set-tile{border-width:0 0 1px}
+
+/* Catalog, Flow, Panel */
+html body .ct-tile{background:color-mix(in srgb,var(--fa) 13%,var(--card));border-left:4px solid var(--fa)}
+html body .fl-card{background:linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,var(--card)),var(--card) 65%)}
+
+/* Theme settings ke "border" / "flat" option ka dhyan */
+html body:is([data-card="border"],[data-card="flat"]) #view .card:not(.kpi){box-shadow:none}
+html body .set-tile:nth-child(8n+1),html body .ga-tile:nth-child(8n+1) .ga-go{--t:#6366f1}
+html body .set-tile:nth-child(8n+2),html body .ga-tile:nth-child(8n+2) .ga-go{--t:#059669}
+html body .set-tile:nth-child(8n+3),html body .ga-tile:nth-child(8n+3) .ga-go{--t:#e11d48}
+html body .set-tile:nth-child(8n+4),html body .ga-tile:nth-child(8n+4) .ga-go{--t:#d97706}
+html body .set-tile:nth-child(8n+5),html body .ga-tile:nth-child(8n+5) .ga-go{--t:#0891b2}
+html body .set-tile:nth-child(8n+6),html body .ga-tile:nth-child(8n+6) .ga-go{--t:#9333ea}
+html body .set-tile:nth-child(8n+7),html body .ga-tile:nth-child(8n+7) .ga-go{--t:#2563eb}
+html body .set-tile:nth-child(8n+8),html body .ga-tile:nth-child(8n+8) .ga-go{--t:#db2777}
