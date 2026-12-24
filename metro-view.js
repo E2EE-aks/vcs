@@ -134,6 +134,26 @@
     stop(); rung = {}; frac = 0; show('📡 Stations ki location la rahe hain…');
     load([pl.from, pl.to].concat(Object.keys(pl.change).map(function(i){ return pl.names[i]; }))).then(function(){
       if (!pos(pl.from) || !pos(pl.to)) return show('❌ Station ki location nahi mili. Internet check karo.');
+      return here().then(function(p){ begin(p ? fromHere(pl, p) : pl); });
+    });
+  }
+  function here(){
+    return new Promise(function(ok){ navigator.geolocation.getCurrentPosition(function(g){ ok(g.coords.accuracy > 300 ? null : [g.coords.latitude, g.coords.longitude]); }, function(){ ok(null); }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 }); });
+  }
+  /* aap chune hue Start se door ho aur kisi station ke paas ho, to wahi Start ban jata hai; wo End hi ho to raasta ulta */
+  function fromHere(pl, p){
+    if (dist(p, pos(pl.from)) <= 700) return pl;
+    var near = null, best = 1500;
+    window.metroNames().forEach(function(n){ var q = pos(n); if (q && dist(p, q) < best){ best = dist(p, q); near = n; } });
+    if (!near || near === pl.from) return pl;
+    var to = near === pl.to ? pl.from : pl.to;
+    if (el('mtFrom')){ el('mtFrom').value = near; el('mtTo').value = to; }
+    put('ks_metro3', { from: near, to: to }); route();
+    toast('📍 Aap ' + near + ' par ho: raasta ' + near + ' → ' + to);
+    return plan() || pl;
+  }
+  function begin(pl){
+    load([pl.from, pl.to]).then(function(){
       var q = points(pl);
       if (!N){ window.metroAuto.started(pl, false); return web(pl, q); }
       navigator.geolocation.getCurrentPosition(function(){
@@ -156,7 +176,10 @@
       var id = e.target.dataset.find; if (!id) return;
       var q = e.target.value.trim().toLowerCase(), found = q ? names.filter(function(n){ return n.toLowerCase().indexOf(q) > -1; }).slice(0, 8) : [];
       e.target.nextElementSibling.innerHTML = found.map(function(n){ return '<button type="button" class="btn ghost sm" data-for="' + id + '" data-st="' + n + '" style="margin:0 6px 6px 0">' + n + '</button>'; }).join('') || (q ? '<p class="muted">Station nahi mila</p>' : '');
-    }); md.style.maxHeight = '90vh'; md.style.overflowY = 'auto';
+    }); md.style.overflowY = 'auto';
+    /* full screen */
+    box.style.setProperty('padding', '0', 'important');
+    [['width','100%'],['max-width','100%'],['height','100%'],['max-height','100%'],['margin','0'],['border-radius','0'],['box-sizing','border-box'],['padding-top','calc(14px + env(safe-area-inset-top, 0px))']].forEach(function(x){ md.style.setProperty(x[0], x[1], 'important'); });
     md.addEventListener('click', function(e){
       var id = e.target.id;
       if (id === 'mtGo') start();
