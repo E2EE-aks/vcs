@@ -1687,11 +1687,14 @@ function makeApp(store, env) {
     const uid = globalThis.checkToken_(r.token); if (!uid) globalThis.fail_('Session expired. Please log in again.', 'AUTH');
     if (uid !== 'ADMIN') globalThis.fail_('Only the main admin can use this.', 'PERM');
     if (!WA.isOpen('ADMIN')) globalThis.fail_('WhatsApp connected nahi hai.', 'VCSWA');
-    const to = await vwTo(); if (!to) globalThis.fail_('Alert number set nahi hai.', 'VCSWA');
+    let num = String(r.num || '').replace(/\D/g, '');
+    if (num.length === 10) num = '91' + num;
+    if (num && (num.length < 11 || num.length > 15)) globalThis.fail_('WhatsApp number sahi nahi hai.', 'VCSWA');
+    const to = num || await vwTo(); if (!to) globalThis.fail_('WhatsApp number daalo.', 'VCSWA');
     const clean = s => String(s || '').replace(/[^\w .()\-]/g, '').slice(0, 60);
     const n = attNow(), mins = Math.min(300, Math.max(0, Number(r.mins) || 0));
-    const head = r.kind === 'start' ? '🚇 *Metro safar shuru*' : '🔔 *Metro: pahunchne wale hain*';
-    await WA.sendText('ADMIN', to, head + '\n' + clean(r.from) + ' → ' + clean(r.to) + (r.kind === 'start' && mins ? '\n⏱️ ETA ~' + mins + ' min' : '') + '\n🕒 ' + n.hm + ' IST');
+    const head = r.kind === 'test' ? '✅ *Metro WhatsApp test*' : r.kind === 'start' ? '🚇 *Metro safar shuru*' : '🔔 *Metro: pahunchne wale hain*';
+    await WA.sendText('ADMIN', to, head + (r.kind === 'test' ? '' : '\n' + clean(r.from) + ' → ' + clean(r.to)) + (r.kind === 'start' && mins ? '\n⏱️ ETA ~' + mins + ' min' : '') + '\n🕒 ' + n.hm + ' IST');
     return { ok: true, sent: true };
   }
   const fastMetro = body => {

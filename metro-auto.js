@@ -8,7 +8,7 @@
   var esc = function(s){ return String(s).replace(/[&<>"]/g, function(c){ return '&#' + c.charCodeAt(0) + ';'; }); };
   var two = function(n){ return (n < 10 ? '0' : '') + n; };
   var hm = function(d){ return two(d.getHours()) + ':' + two(d.getMinutes()); };
-  var send = function(kind, t){ api('metroTrip', { kind: kind, from: t.from, to: t.to, mins: t.mins }).catch(function(){ toast('WhatsApp update nahi gaya', true); }); };
+  var send = function(kind, t){ return api('metroTrip', { kind: kind, from: t.from, to: t.to, mins: t.mins, num: cfg().num || '' }).then(function(){ if (kind === 'test') toast('Test message chala gaya'); }).catch(function(e){ toast('WhatsApp nahi gaya: ' + ((e && e.message) || e), true); }); };
   var busy = false;
   function arrived(){
     var t = get('ks_metro_trip', null); if (!t || busy) return;
@@ -30,7 +30,7 @@
     if (N) N.status().then(function(s){ if (s.arrivedAt > t.at){ t.arrivedAt = s.arrivedAt; put('ks_metro_trip', t); arrived(); } });
   }, 5000);
   window.metroAuto = {
-    native: function(){ return { wa: !!cfg().wa, api: API_URL, token: String(S.token || '') }; },
+    native: function(){ return { wa: !!cfg().wa, num: cfg().num || '', api: API_URL, token: String(S.token || '') }; },
     started: function(pl, isNative){
       var c = cfg(), t = { from: pl.from, to: pl.to, mins: (pl.names.length - 1) * 2 + Object.keys(pl.change).length * 5, at: Date.now(), fare: Number(c.fare) || 0, wa: !!c.wa, native: isNative };
       put('ks_metro_trip', t); if (t.wa) send('start', t);
@@ -44,12 +44,15 @@
         host.innerHTML = c.saved.map(function(r, i){ return '<div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="btn" style="flex:1" data-go="' + i + '">⚡ ' + esc(r[0]) + ' → ' + esc(r[1]) + '</button><button type="button" class="btn ghost sm" data-del="' + i + '">✕</button></div>'; }).join('')
           + '<button type="button" class="btn ghost sm" data-save="1" style="margin-top:8px">⭐ Ye route save karo</button>'
           + '<label style="display:block;margin-top:8px"><input type="checkbox" data-wa="1"' + (c.wa ? ' checked' : '') + '> WhatsApp par safar ka update bhejo</label>'
+          + '<input class="input" type="tel" data-num="1" placeholder="WhatsApp number (khali = purana alert number)" value="' + esc(c.num || '') + '" style="margin-top:6px">'
+          + '<button type="button" class="btn ghost sm" data-test="1" style="margin-top:6px">WhatsApp test bhejo</button>'
           + '<input class="input" type="number" min="0" data-fare="1" placeholder="Kiraya ₹ (kharche me apne aap judega)" value="' + esc(c.fare) + '" style="margin-top:6px">'
           + (log.length ? '<details style="margin-top:6px"><summary>Pichhle safar</summary>' + log.map(function(x){ return '<div class="muted">' + esc(x) + '</div>'; }).join('') + '</details>' : '');
       }
       host.addEventListener('click', function(e){
         var b = e.target.closest('button'); if (!b) return;
         var c = cfg();
+        if (b.dataset.test) return send('test', { from: '', to: '', mins: 0 });
         if (b.dataset.go) return go(c.saved[b.dataset.go][0], c.saved[b.dataset.go][1]);
         if (b.dataset.del) c.saved.splice(Number(b.dataset.del), 1);
         if (b.dataset.save){
@@ -62,6 +65,7 @@
       host.addEventListener('input', function(e){
         var c = cfg();
         if (e.target.dataset.wa) c.wa = e.target.checked;
+        if (e.target.dataset.num) c.num = e.target.value.trim();
         if (e.target.dataset.fare) c.fare = e.target.value;
         put('ks_metro_auto', c);
       });

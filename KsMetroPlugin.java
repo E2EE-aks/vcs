@@ -24,7 +24,7 @@ public class KsMetroPlugin extends Plugin {
     Context c = getContext();
     if (c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) { call.reject("PERM"); return; }
     Intent i = new Intent(c, MetroService.class).putExtra("path", call.getArray("path").toString())
-      .putExtra("wa", call.getBoolean("wa", false)).putExtra("api", call.getString("api", "")).putExtra("token", call.getString("token", ""));
+      .putExtra("wa", call.getBoolean("wa", false)).putExtra("api", call.getString("api", "")).putExtra("token", call.getString("token", "")).putExtra("num", call.getString("num", ""));
     try { if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i); call.resolve(); }
     catch (Exception e) { call.reject(e.getMessage()); }
   }
@@ -35,7 +35,7 @@ public class KsMetroPlugin extends Plugin {
     static final int ID = 7711;
     JSONArray path; LocationManager lm; PowerManager.WakeLock wl; Ringtone tone; boolean rang; final java.util.HashSet<Integer> told = new java.util.HashSet<>();
     final Handler h = new Handler(Looper.getMainLooper());
-    double at; long fixAt; boolean wa; String api = "", token = "";
+    double at; long fixAt; boolean wa; String api = "", token = "", num = "";
 
     /* GPS 45 second se gayab (underground): ~2 min per station, interchange par 5 min extra maan kar andaza */
     final Runnable guess = new Runnable() { @Override public void run() {
@@ -82,7 +82,7 @@ public class KsMetroPlugin extends Plugin {
       if (!wa) return;
       new Thread(() -> {
         try {
-          org.json.JSONObject o = new org.json.JSONObject().put("action", "metroTrip").put("kind", "arrive").put("token", token)
+          org.json.JSONObject o = new org.json.JSONObject().put("action", "metroTrip").put("kind", "arrive").put("token", token).put("num", num)
             .put("to", path.getJSONArray(path.length() - 1).getString(0)).put("from", path.getJSONArray(0).getString(0));
           java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(api).openConnection();
           c.setDoOutput(true); c.setConnectTimeout(20000); c.setReadTimeout(25000);
@@ -113,7 +113,7 @@ public class KsMetroPlugin extends Plugin {
       if (i == null || "stop".equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
       try {
         path = new JSONArray(i.getStringExtra("path")); rang = false; told.clear(); running = true; text = "Location dhoond rahe hain…";
-        wa = i.getBooleanExtra("wa", false); api = i.getStringExtra("api"); token = i.getStringExtra("token"); at = 0; fixAt = System.currentTimeMillis();
+        wa = i.getBooleanExtra("wa", false); api = i.getStringExtra("api"); token = i.getStringExtra("token"); num = i.getStringExtra("num"); at = 0; fixAt = System.currentTimeMillis();
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, note(text, "metro"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION); else startForeground(ID, note(text, "metro"));
         if (wl == null) { wl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ks:metro"); wl.acquire(3 * 60 * 60 * 1000L); }
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
