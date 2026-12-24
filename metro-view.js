@@ -31,6 +31,13 @@
       + '.mt-btns{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px}'
       + '@keyframes mtRun{to{left:100%}}@keyframes mtRail{to{background-position:-24px 0}}@keyframes mtSpin{to{transform:rotate(360deg)}}@keyframes mtBob{to{transform:translateY(-2px)}}'
       + '@media (prefers-reduced-motion:reduce){.mt-hero *,.mt-line *{animation:none!important}.mt-run svg{left:30%}}';
+    st.textContent += '.mt-c{display:flex;flex-direction:column;gap:6px;padding:10px!important;font-size:13px}.mt-c>*{flex:none}'
+      + '.mt-c .input{width:100%;min-width:0;padding:6px 8px!important;font-size:13px!important;margin:0 0 4px!important;min-height:0!important}.mt-c .btn{padding:7px 10px!important;min-height:0!important}'
+      + '.mt-top,.mt-sel{display:flex;justify-content:space-between;align-items:center;gap:6px}.mt-sel>div{flex:1;min-width:0}.mt-sel>button{align-self:flex-end;margin-bottom:4px}'
+      + '.mt-c .mt-line{height:40px;margin:0 18px}.mt-c .mt-line b{position:absolute;top:29px;height:4px}.mt-c .mt-line i{border-width:2px}.mt-c .mt-line .me{top:4px;width:40px;margin-left:-20px}.mt-c .mt-line .me svg{width:40px}'
+      + '.mt-c #mtOut{margin:0;padding:6px 8px}.mt-c #mtOut div{display:inline;font-size:14px!important;margin-right:8px}'
+      + '.mt-c #mtList{flex:1 1 0;min-height:60px;overflow-y:auto;list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr 1fr;align-content:start;gap:3px 6px;font-size:11px}'
+      + '.mt-c #mtList li{display:flex;align-items:center;gap:4px;line-height:1.2}.mt-c #mtList span{flex:none;width:9px;height:9px;border-radius:50%;border:2px solid;box-sizing:border-box}';
     document.head.appendChild(st);
   })();
   /* station ki location OpenStreetMap se (ek baar, phir phone me save) */
@@ -50,7 +57,7 @@
     var c = get('ks_metro3'); if (!c.from || !c.to || c.from === c.to) return null;
     var p = window.metroRoute(c.from, c.to); if (!p.length) return null;
     var names = [c.from].concat(p.map(function(e){ return e.b; }));
-    return { names: names, change: window.metroChanges(p), from: c.from, to: c.to };
+    return { names: names, edges: p.map(window.metroEdge), change: window.metroChanges(p), from: c.from, to: c.to };
   }
   /* jinki location nahi mili, unhe aas-paas ke stations ke beech maan lo */
   function points(pl){
@@ -58,27 +65,34 @@
     for (var i = 1; i < q.length - 1; i++) if (!q[i]){ var j = i; while (!q[j]) j++; var t = 1 / (j - i + 1); q[i] = [q[i-1][0] + (q[j][0]-q[i-1][0])*t, q[i-1][1] + (q[j][1]-q[i-1][1])*t]; }
     return q;
   }
+  var at = -1, COLS = [];
   function move(){
     var line = el('mtLine'); if (!line || !line.querySelector('.me')) return;
-    var n = P.length - 1, m = /(\d+) station baaki/.exec(el('mtOut').textContent);
-    if (/aane wala|Aa gaya/.test(el('mtOut').textContent)) frac = 1; else if (m) frac = Math.max(0, 1 - m[1] / n);
-    var at = Math.round(frac * n);
-    line.querySelector('.done').style.width = line.querySelector('.me').style.left = frac * 100 + '%';
+    var n = P.length - 1, t = el('mtOut').textContent, m = /(\d+) station baaki/.exec(t);
+    if (/aane wala|aa gaya/i.test(t)) at = n; else if (m) at = Math.max(0, n - Number(m[1]));
+    frac = at < 0 ? 0 : at / n;
+    line.querySelector('.me').style.left = frac * 100 + '%';
+    [].forEach.call(line.querySelectorAll('i'), function(d, i){ d.style.background = i <= at ? COLS[i] : 'var(--card)'; });
     [].forEach.call(el('mtList').children, function(li, i){
-      var passed = frac > 0 && i <= at, cur = frac > 0 && i === at + 1;
-      li.firstChild.textContent = passed ? '✅' : cur ? '🚆' : i === n ? '🔴' : li.dataset.ch ? '🔁' : '⚪';
-      li.style.opacity = passed ? .55 : 1; li.style.fontWeight = cur || li.dataset.ch ? 800 : 400;
+      var d = li.firstChild; d.style.background = i <= at ? COLS[i] : 'transparent';
+      li.style.fontWeight = i === at + 1 && at >= 0 || li.dataset.ch ? 800 : 400;
     });
   }
   function route(){
-    var pl = plan(), line = el('mtLine'); frac = 0; P = pl ? pl.names : [];
-    if (!pl){ line.innerHTML = el('mtEnds').innerHTML = el('mtList').innerHTML = el('mtPlan').innerHTML = ''; return; }
-    var n = P.length - 1, dots = '';
-    for (var i = 0; i <= n; i++) dots += '<i style="left:' + i * 100 / n + '%' + (pl.change[i] ? ';border-color:#f59e0b;background:#f59e0b' : '') + '"></i>';
-    line.innerHTML = '<div class="bg"></div><div class="done"></div>' + dots + '<div class="me">' + TRAIN + '</div>';
-    el('mtEnds').innerHTML = '<span>' + pl.from + '</span><span>' + pl.to + '</span>';
-    el('mtPlan').innerHTML = window.metroHtml(pl.from, pl.to);
-    el('mtList').innerHTML = P.map(function(x, i){ return '<li data-ch="' + (pl.change[i] ? 1 : '') + '" style="padding:6px 0;border-bottom:1px solid var(--line)"><span>⚪</span> ' + x + (pl.change[i] ? ' · <span style="color:#b45309">yahan ' + pl.change[i] + ' Line pakdo</span>' : '') + '</li>'; }).join('');
+    var pl = plan(), line = el('mtLine'); frac = 0; at = -1; P = pl ? pl.names : [];
+    if (!pl){ line.innerHTML = el('mtList').innerHTML = el('mtPlan').innerHTML = ''; return; }
+    var n = P.length - 1, size = n > 24 ? 8 : 12, E = pl.edges;
+    COLS = P.map(function(x, i){ return E[Math.max(0, i - 1)].color; });
+    var bars = E.map(function(e, i){ return '<b style="left:' + i * 100 / n + '%;width:' + 100 / n + '%;background:' + e.color + '"></b>'; }).join('');
+    var dots = P.map(function(x, i){ return '<i style="left:' + i * 100 / n + '%;width:' + size + 'px;height:' + size + 'px;margin-left:-' + size / 2 + 'px;top:' + (31 - size / 2) + 'px;border-color:' + (pl.change[i] ? E[i].color : COLS[i]) + '"></i>'; }).join('');
+    line.innerHTML = bars + dots + '<div class="me">' + TRAIN + '</div>';
+    var legs = [];
+    E.forEach(function(e){ var g = legs[legs.length - 1]; if (g && g.name === e.name){ g.n++; g.dir = e.dir; } else legs.push({ name: e.name, color: e.color, dir: e.dir, n: 1 }); });
+    var changes = Object.keys(pl.change);
+    el('mtPlan').innerHTML = '<b>' + n + ' stn · ' + changes.length + ' change</b><br>' + legs.map(function(g, i){
+      return (i ? ' 🔁 <b>' + pl.names[changes[i - 1]] + '</b> → ' : '') + '<span style="border-bottom:3px solid ' + g.color + '">' + g.name + (g.dir ? ' (' + g.dir.replace(/ \(.*\)/, '') + ' side)' : '') + ' ' + g.n + '</span>';
+    }).join('');
+    el('mtList').innerHTML = P.map(function(x, i){ return '<li data-ch="' + (pl.change[i] ? 1 : '') + '"><span style="border-color:' + COLS[i] + '"></span>' + (pl.change[i] ? '🔁 ' : '') + x + '</li>'; }).join('');
     move();
   }
   function buzz(long){
@@ -164,12 +178,15 @@
   window.metroOpen = function(){
     var c = get('ks_metro3'), names = window.metroNames();
     var opts = function(v){ return '<option value="">— Station chuno —</option>' + names.map(function(x){ return '<option' + (x === v ? ' selected' : '') + '>' + x + '</option>'; }).join(''); };
-    box = openModal('<div class="mt-hero"><h3>🚇 Delhi Metro</h3><div class="mt-run">' + TRAIN + '</div><div class="mt-rail"></div></div>' +
-      '<p class="muted" style="margin-top:10px">🟢 Start station</p><input class="input" type="search" data-find="mtFrom" placeholder="🔍 Station search karo" style="margin-bottom:6px"><div></div><select class="input" id="mtFrom">' + opts(c.from) + '</select><button type="button" class="btn ghost sm" id="mtSwap" style="margin-top:8px">⇅ Start / End badlo</button><p class="muted" style="margin-top:8px">🔴 End station</p><input class="input" type="search" data-find="mtTo" placeholder="🔍 Station search karo" style="margin-bottom:6px"><div></div><select class="input" id="mtTo">' + opts(c.to) + '</select>' +
-      '<div id="mtAuto"></div><div id="mtPlan"></div><div class="mt-line" id="mtLine"></div><div class="mt-ends" id="mtEnds"></div><div id="mtOut">' + state + '</div>' +
+    var side = function(id, v, icon){ return '<div><input class="input" type="search" data-find="' + id + '" placeholder="' + icon + ' Search"><div></div><select class="input" id="' + id + '">' + opts(v) + '</select></div>'; };
+    box = openModal('<div class="mt-top"><b>🚇 Delhi Metro</b><button type="button" class="btn ghost sm" id="mtX">✕</button></div>' +
+      '<div class="mt-sel">' + side('mtFrom', c.from, '🟢') + '<button type="button" class="btn ghost sm" id="mtSwap">⇄</button>' + side('mtTo', c.to, '🔴') + '</div>' +
+      '<details><summary>⚙️ Saved route · WhatsApp · Kiraya</summary><div id="mtAuto"></div></details>' +
+      '<div id="mtPlan"></div><div class="mt-line" id="mtLine"></div><div id="mtOut">' + state + '</div>' +
       '<div class="mt-btns"><button type="button" class="btn" id="mtGo">▶ Start</button><button type="button" class="btn ghost" id="mtStop">■ Stop</button><button type="button" class="btn ghost" id="mtTest">📳 Test</button></div>' +
-      '<ul id="mtList" style="list-style:none;margin:10px 0;padding:0;max-height:220px;overflow-y:auto"></ul>' +
-      '<p class="muted" style="font-size:12px">' + (N ? 'Start ke baad screen band kar sakte ho.' : 'Website me app khuli aur screen on rakho.') + ' Underground me GPS nahi milta, wahan apna dhyan rakho.</p><button type="button" class="btn ghost sm" id="mtX">Band karo</button>');
+      '<ul id="mtList"></ul>' +
+      '<div class="muted" style="font-size:11px">' + (N ? 'Screen band kar sakte ho.' : 'App khuli, screen on rakho.') + ' Underground me GPS nahi milta.</div>');
+    box.querySelector('.modal').classList.add('mt-c');
     var pick = function(sel){ sel.dispatchEvent(new Event('change', { bubbles: true })); };
     var md = box.querySelector('.modal');
     md.addEventListener('input', function(e){
@@ -185,7 +202,7 @@
       if (id === 'mtGo') start();
       if (id === 'mtStop'){ stop(); window.metroAuto.cancel(); }
       if (id === 'mtTest') buzz();
-      if (id === 'mtX') box.remove();
+      if (e.target.closest('#mtX')) box.remove();
       if (id === 'mtSwap'){ var a = el('mtFrom').value; el('mtFrom').value = el('mtTo').value; el('mtTo').value = a; pick(el('mtFrom')); }
       if (e.target.dataset.st){ var sel = el(e.target.dataset.for); sel.value = e.target.dataset.st; e.target.parentNode.previousElementSibling.value = ''; e.target.parentNode.innerHTML = ''; pick(sel); }
     });

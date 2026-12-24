@@ -64,6 +64,12 @@
     }
     m.addEventListener('change', draw); m.querySelector('#mlX').onclick = function(){ box.remove(); }; draw();
   };
+  var COL = { Red: '#dc2626', Yellow: '#eab308', Blue: '#2563eb', Green: '#16a34a', Violet: '#7c3aed', Pink: '#ec4899', Magenta: '#a21caf', Grey: '#6b7280', Airport: '#f97316' };
+  /* raaste ke har hisse ka line naam, colour aur platform ki disha */
+  window.metroEdge = function(e){
+    var name = L[e.l].n.split(' (')[0].split(' ')[1], s = L[e.l].s;
+    return { name: name, color: COL[name] || '#dc2626', dir: s[0] === s[s.length - 1] ? '' : s[e.d > 0 ? s.length - 1 : 0] };
+  };
   window.metroRoute = route;
   window.metroHtml = html;
   window.metroNames = function(){ return Object.keys(all).sort(); };
