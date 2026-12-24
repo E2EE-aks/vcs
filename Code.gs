@@ -258,6 +258,8 @@ function route_(req) {
   if (a === 'requestAccess') return requestAccess_(req);
   if (a === 'requestReset') return requestReset_(req);
   if (a === 'resetPassword') return resetPassword_(req);
+  if (a === 'dualSend') return dualSend_(req);
+  if (a === 'dualVerify') return dualVerify_(req);
   // Called by the login screen right after a WRONG username/password, once the person has seen the
   // on-screen "taking a verification photo" notice and the browser's own camera permission prompt.
   // Public (no token) because, by definition, this happens before anyone is signed in.
@@ -269,6 +271,7 @@ function route_(req) {
     if (!uid) fail_('Session expired. Please log in again.', 'AUTH');
     if (payGatePending_(uid)) fail_('Pehle ₹' + PAYG_PRICE_ + ' payment verify karo.', 'PAYGATE');
     buildCtx_(uid, req.asUser);
+    if (a === 'dualGet' || a === 'dualSave') return dualSettings_(req, uid);   // always the signed-in person's own
     touchSeen_(CTX.uid);                       // every request counts as "online" (chat presence)
     if (!CTX.viewing) expiredGate_(CTX.uid, a, req);   // 24 h trial over -> only login / reading / messaging an admin still work
     if (NEED[a]) need_(NEED[a]);
@@ -4593,4 +4596,70 @@ function ttCalStatus_() {
     var m = calMeta_(a.id);
     return { id: a.id, name: a.name || a.username, connected: !!m, email: m ? m.email : '', at: m ? m.at : 0 };
   }) };
+}
+
+// ---------- DUAL LOGIN: saved mobile number -> OTP by e-mail ----------
+function dualPhone_(v) { var d = String(v || '').replace(/\D/g, ''); if (d.length === 12 && d.indexOf('91') === 0) d = d.slice(2); return /^[6-9]\d{9}$/.test(d) ? d : ''; }
+function dualSettings_(req, uid) {
+  var P = PropertiesService.getScriptProperties(), old = JSON.parse(P.getProperty('DUAL_' + uid) || '{}');
+  if (req.action === 'dualSave') {
+    var lock = LockService.getScriptLock(); lock.waitLock(20000);
+    try {
+      var cache = CacheService.getScriptCache(), fk = 'dual_pw_' + uid, fails = Number(cache.get(fk) || 0);
+      if (fails >= 5) fail_('Bahut galat koshish. 10 minute baad try karo.', 'LOCKED');
+      var acc = getAccount_(uid, readSettings_().values);
+      if (!acc || !passMatch_(acc.password, req.password)) { cache.put(fk, String(fails + 1), 600); fail_('Current password galat hai.'); }
+      var phone = dualPhone_(req.phone), email = String(req.email || '').trim();
+      if (req.phone && !phone) fail_('10 digit ka sahi mobile number likho.');
+      if (phone && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fail_('Sahi e-mail likho.');
+      var owner = phone && P.getProperty('DUALP_' + phone);
+      if (owner && owner !== uid) fail_('Ye number save nahi ho sakta.');
+      if (old.phone) P.deleteProperty('DUALP_' + old.phone);
+      if (phone) { P.setProperty('DUALP_' + phone, uid); P.setProperty('DUAL_' + uid, JSON.stringify({ phone: phone, email: email })); }
+      else P.deleteProperty('DUAL_' + uid);
+      old = phone ? { phone: phone, email: email } : {};
+    } finally { lock.releaseLock(); }
+  }
+  return { ok: true, phone: old.phone || '', email: old.email || '' };
+}
+function dualAccount_(phone) {
+  var P = PropertiesService.getScriptProperties(), id = P.getProperty('DUALP_' + phone);
+  if (!id) return null;
+  var d = JSON.parse(P.getProperty('DUAL_' + id) || '{}'), acc = getAccount_(id, readSettings_().values);
+  return (acc && d.phone === phone) ? { acc: acc, d: d } : null;
+}
+function dualSend_(req) {
+  var phone = dualPhone_(req.phone), cache = CacheService.getScriptCache();
+  if (!phone) fail_('10 digit ka sahi mobile number likho.');
+  if (cache.get('dual_cd_' + phone)) fail_('OTP abhi bheja gaya hai. 1 minute ruko.', 'COOLDOWN');
+  var day = 'dual_day_' + phone, sent = Number(cache.get(day) || 0);
+  if (sent >= 8) fail_('Bahut zyada OTP mange gaye. Kuch ghante baad try karo.', 'LOCKED');
+  cache.put('dual_cd_' + phone, '1', OTP_COOLDOWN); cache.put(day, String(sent + 1), 21600);
+  var t = dualAccount_(phone);
+  if (t && t.acc.active) {
+    var d = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + ':' + Date.now(), Utilities.Charset.UTF_8);
+    var otp = String(((d[0] & 255) * 65536 + (d[1] & 255) * 256 + (d[2] & 255)) % 900000 + 100000);
+    cache.put('dual_otp_' + phone, hashOtp_(otp), OTP_TTL); cache.remove('dual_tries_' + phone);
+    var msg = 'Aapka login OTP ' + otp + ' hai. 10 minute tak valid. Kisi ko mat batana.';
+    try { MailApp.sendEmail({ to: t.d.email, subject: 'Login OTP', body: msg }); } catch (e) { console.warn('dual mail: ' + e.message); }
+  }
+  return { ok: true };   // same answer for unknown numbers
+}
+function dualVerify_(req) {
+  var lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    var phone = dualPhone_(req.phone), cache = CacheService.getScriptCache(), k = 'dual_otp_' + phone, tk = 'dual_tries_' + phone;
+    var stored = cache.get(k), t = stored && dualAccount_(phone);
+    if (!t) fail_('OTP galat ya expire ho gaya. Naya OTP mangao.', 'BADOTP');
+    var tries = Number(cache.get(tk) || 0);
+    if (tries >= OTP_MAX_TRIES) { cache.remove(k); fail_('Bahut galat OTP. Naya OTP mangao.', 'OTPEXP'); }
+    if (hashOtp_(String(req.otp || '').trim()) !== stored) { cache.put(tk, String(tries + 1), OTP_TTL); fail_('OTP galat hai.', 'BADOTP'); }
+    cache.remove(k); cache.remove(tk);
+    var acc = t.acc;
+    if (!acc.active) fail_('This account is disabled. Please contact the admin.', 'DISABLED');
+    if (payGatePending_(acc.id)) fail_('Pehle joining payment karo.', 'PAYGATE');
+    if (acc.row) { var c = getSheet_('USERS').getRange(acc.row, 11); c.setNumberFormat('@'); c.setValue(nowStr_()); }
+    logLogin_(acc, acc.username, 'Success', 'Dual login (OTP)', cleanInfo_(req.client));
+    return { ok: true, token: newToken_(acc.id) };
+  } finally { lock.releaseLock(); }
 }
