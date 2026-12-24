@@ -58,6 +58,8 @@
     st.textContent += '.mt-c .mt-run{height:44px}.mt-c .mt-run svg{width:110px;left:-115px;animation:mtRun var(--sp,5s) linear infinite!important}'
       + '.mt-c .mt-run .mt-wh{animation:mtSpin .6s linear infinite!important}.mt-c .mt-rail{animation:mtRail .5s linear infinite!important}'
       + '.mt-c .mt-ban{animation:mtSky 8s linear infinite!important}.mt-c .mt-line .me svg{animation:mtBob .5s ease-in-out infinite alternate!important}.mt-c .cur{animation:mtPulse 1s ease-out infinite!important}';
+    st.textContent += '.mt-c .mt-ban .mt-stn{position:absolute;left:0;bottom:0;width:100%;height:100%}.mt-c .mt-top,.mt-c .mt-run,.mt-c .mt-rail{position:relative;z-index:1}'
+      + '.mt-c .mt-run{height:76px}.mt-c .mt-run>svg{position:absolute;bottom:0;width:340px;height:55px;left:-345px;animation:mtRun calc(var(--sp,5s) * 1.6) linear infinite!important}';
     document.head.appendChild(st);
   })();
   /* station ki location OpenStreetMap se (ek baar, phir phone me save) */
@@ -85,6 +87,23 @@
     for (var i = 1; i < q.length - 1; i++) if (!q[i]){ var j = i; while (!q[j]) j++; var t = 1 / (j - i + 1); q[i] = [q[i-1][0] + (q[j][0]-q[i-1][0])*t, q[i-1][1] + (q[j][1]-q[i-1][1])*t]; }
     return q;
   }
+  /* banner: lambi train aur peeche station */
+  var LONG = (function(){
+    var s = '<svg viewBox="0 0 360 58" aria-label="AKS_VCS Metro Live">';
+    [0, 90, 180, 270].forEach(function(x){
+      var head = x === 270;
+      s += head ? '<path d="M270 4h52c20 2 34 18 36 38v6h-88z" fill="#e5e7eb"/><path d="M322 9c13 3 22 11 26 21h-26z" fill="#1e3a8a"/><circle cx="353" cy="42" r="3" fill="#fde047"/>'
+        : '<rect x="' + x + '" y="4" width="87" height="44" rx="4" fill="#e5e7eb"/><rect x="' + (x + 87) + '" y="14" width="3" height="28" fill="#6b7280"/>';
+      for (var i = 0; i < (head ? 2 : 4); i++) s += '<rect x="' + (x + 6 + i * 21) + '" y="9" width="16" height="14" rx="2" fill="#1e3a8a"/>';
+      [14, 30, 58, 74].forEach(function(w){ s += '<g class="mt-wh" style="transform-box:fill-box;transform-origin:center"><circle cx="' + (x + w) + '" cy="50" r="6" fill="#111827"/><path d="M' + (x + w - 4) + ' 50h8M' + (x + w) + ' 46v8" stroke="#9ca3af" stroke-width="1.5"/></g>'; });
+    });
+    return s + '<rect x="0" y="27" width="352" height="17" fill="#dc2626"/><text x="176" y="39.5" text-anchor="middle" font-size="12" font-weight="800" fill="#fff" textLength="230" lengthAdjust="spacingAndGlyphs">©️- AKS_VCS (METRO LIVE)</text></svg>';
+  })();
+  var STATION = (function(){
+    var s = '<svg class="mt-stn" viewBox="0 0 360 130" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d="M0 46L180 22l180 24v10H0z" fill="#0f172a" opacity=".65"/><rect y="56" width="360" height="4" fill="#22d3ee" opacity=".8"/>';
+    for (var x = 14; x < 360; x += 66) s += '<rect x="' + x + '" y="60" width="7" height="58" fill="#0f172a" opacity=".55"/><rect x="' + (x + 17) + '" y="70" width="36" height="26" rx="3" fill="#fde68a" opacity=".28"/><circle cx="' + (x + 35) + '" cy="63" r="2.5" fill="#fef9c3"/>';
+    return s + '<rect x="130" y="38" width="100" height="16" rx="3" fill="#1d4ed8"/><text x="180" y="49.5" text-anchor="middle" font-size="9" font-weight="800" fill="#fff">METRO STATION</text><rect y="112" width="360" height="18" fill="#475569"/><rect y="112" width="360" height="3" fill="#facc15"/></svg>';
+  })();
   var at = -1, COLS = [], top = 0, stale = null, last = null;
   var ink = function(c){ return 'color-mix(in srgb, ' + c + ' 75%, var(--text, #111827))'; };
   /* GPS se speed (m/s); null = pata nahi */
@@ -222,13 +241,13 @@
     var c = get('ks_metro3'), names = window.metroNames();
     var opts = function(v){ return '<option value="">— Station chuno —</option>' + names.map(function(x){ return '<option' + (x === v ? ' selected' : '') + '>' + x + '</option>'; }).join(''); };
     var side = function(id, v, label){ return '<div><small>' + label + '</small><input class="input" type="search" autocomplete="off" data-find="' + id + '" placeholder="Station likho…"><select id="' + id + '" hidden>' + opts(v) + '</select><div class="mt-dd" data-dd="' + id + '" hidden></div></div>'; };
-    box = openModal('<div class="mt-ban"><div class="mt-top"><b>🚇 Delhi Metro</b><button type="button" id="mtX">✕</button></div><div class="mt-run">' + TRAIN + '</div><div class="mt-rail"></div></div>' +
+    box = openModal('<div class="mt-ban">' + STATION + '<div class="mt-top"><b>🚇 Delhi Metro</b><button type="button" id="mtX">✕</button></div><div class="mt-run">' + LONG + '</div><div class="mt-rail"></div></div>' +
       '<div class="mt-sel">' + side('mtFrom', c.from, '🟢 Kahan se') + '<button type="button" class="btn ghost sm" id="mtSwap">⇄</button>' + side('mtTo', c.to, '🔴 Kahan tak') + '</div>' +
       '<details><summary>⚙️ Saved route · WhatsApp · Kiraya</summary><div id="mtAuto"></div></details>' +
       '<div id="mtPlan"></div><div class="mt-line" id="mtLine"></div><div class="mt-dash"><div class="mt-spd"><svg viewBox="0 0 100 62"><path d="M10 54a40 40 0 0 1 80 0" class="bg"/><path d="M10 54a40 40 0 0 1 80 0" class="fg" id="mtArc" pathLength="100"/></svg><b id="mtKm">--</b><small id="mtTop">km/h</small></div><div id="mtOut">' + state + '</div></div>' +
       '<div class="mt-btns"><button type="button" class="btn" id="mtGo">▶ Start</button><button type="button" class="btn ghost" id="mtStop">■ Stop</button><button type="button" class="btn ghost" id="mtTest">📳 Test</button></div>' +
       '<ul id="mtList"></ul>' +
-      '<div class="muted" style="font-size:11px">' + (N ? 'Screen band kar sakte ho.' : 'App khuli, screen on rakho.') + ' Underground me GPS nahi milta.</div>');
+      '<div class="muted" style="font-size:11px">' + (N ? 'Screen band kar sakte ho.' : 'App khuli, screen on rakho.') + ' Underground me GPS nahi milta.</div><div style="text-align:center;font-size:12px;font-weight:800;letter-spacing:.5px">©️- AKS_VCS (METRO LIVE)</div>');
     box.querySelector('.modal').classList.add('mt-c');
     var pick = function(sel){ sel.dispatchEvent(new Event('change', { bubbles: true })); };
     var md = box.querySelector('.modal');
