@@ -47,6 +47,13 @@
       + '.mt-c .cur{animation:mtPulse 1s ease-out infinite}.mt-c #mtList li{animation:mtIn .35s both}'
       + '@keyframes mtSky{to{background-position:-300% 0}}@keyframes mtPulse{0%{box-shadow:0 0 0 0 currentColor}100%{box-shadow:0 0 0 8px transparent}}@keyframes mtIn{from{opacity:0;transform:translateY(8px)}}'
       + '@media (prefers-reduced-motion:reduce){.mt-c,.mt-c *{animation:none!important}}';
+    st.textContent += '.mt-c{background:linear-gradient(180deg,var(--soft2),var(--card) 45%)!important}'
+      + '.mt-c .mt-sel{position:relative;z-index:20;background:var(--card);border-radius:16px;padding:8px;box-shadow:0 6px 18px rgba(76,29,149,.14)}.mt-sel small{display:block;font-size:11px;font-weight:700;margin-bottom:2px}.mt-c .mt-sel .input{font-weight:700;margin:0!important;border-radius:10px}.mt-c .mt-sel>button{margin:0;border-radius:50%;width:34px;height:34px;padding:0!important;background:linear-gradient(135deg,#7c3aed,#db2777);color:#fff;border:0}'
+      + '.mt-dd{position:absolute;left:0;right:0;top:100%;margin-top:4px;max-height:46vh;overflow-y:auto;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 16px 40px rgba(15,23,42,.28);animation:mtIn .18s}.mt-dd[hidden]{display:none}'
+      + '.mt-dd button{display:flex;align-items:center;gap:5px;width:100%;padding:11px 14px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;font-size:14px;text-align:left}.mt-dd button span{flex:1}.mt-dd button:active{background:var(--soft2)}.mt-dd em{width:10px;height:10px;border-radius:50%}.mt-dd p{padding:12px;margin:0}'
+      + '.mt-c #mtPlan{display:flex;flex-wrap:wrap;align-items:center;gap:5px}.mt-pill{color:#fff;border-radius:20px;padding:3px 10px;font-weight:700;font-size:12px}.mt-chg{font-weight:800;font-size:12px}'
+      + '.mt-c .mt-line{margin:0 18px}'
+      + '.mt-c #mtList li{background:var(--card);border-radius:8px;padding:3px 5px;box-shadow:0 1px 4px rgba(15,23,42,.08)}';
     document.head.appendChild(st);
   })();
   /* station ki location OpenStreetMap se (ek baar, phir phone me save) */
@@ -101,7 +108,11 @@
       li.style.fontWeight = i === at + 1 && at >= 0 || li.dataset.ch ? 800 : 400;
     });
   }
+  function sync(){
+    ['mtFrom', 'mtTo'].forEach(function(id){ var s = el(id); if (s) box.querySelector('[data-find="' + id + '"]').value = s.value; });
+  }
   function route(){
+    sync();
     var pl = plan(), line = el('mtLine'); frac = 0; at = -1; P = pl ? pl.names : [];
     if (!pl){ line.innerHTML = el('mtList').innerHTML = el('mtPlan').innerHTML = ''; return; }
     var n = P.length - 1, size = n > 24 ? 8 : 12, E = pl.edges;
@@ -112,8 +123,8 @@
     var legs = [];
     E.forEach(function(e){ var g = legs[legs.length - 1]; if (g && g.name === e.name){ g.n++; g.dir = e.dir; } else legs.push({ name: e.name, color: e.color, dir: e.dir, n: 1 }); });
     var changes = Object.keys(pl.change);
-    el('mtPlan').innerHTML = '<b>' + n + ' stn · ' + changes.length + ' change</b><br>' + legs.map(function(g, i){
-      return (i ? ' 🔁 <b>' + pl.names[changes[i - 1]] + '</b> → ' : '') + '<span style="border-bottom:3px solid ' + g.color + '">' + g.name + (g.dir ? ' (' + g.dir.replace(/ \(.*\)/, '') + ' side)' : '') + ' ' + g.n + '</span>';
+    el('mtPlan').innerHTML = '<b>' + n + ' stn · ' + changes.length + ' change</b>' + legs.map(function(g, i){
+      return (i ? '<span class="mt-chg">🔁 ' + pl.names[changes[i - 1]] + '</span>' : '') + '<span class="mt-pill" style="background:' + g.color + (g.name === 'Yellow' ? ';color:#1f2937' : '') + '">' + g.name + ' · ' + g.n + (g.dir ? ' · ' + g.dir.replace(/ \(.*\)/, '') + ' side' : '') + '</span>';
     }).join('');
     el('mtList').innerHTML = P.map(function(x, i){ return '<li data-ch="' + (pl.change[i] ? 1 : '') + '" style="animation-delay:' + i * 25 + 'ms"><span style="border-color:' + COLS[i] + '"></span>' + (pl.change[i] ? '🔁 ' : '') + x + '</li>'; }).join('');
     move();
@@ -205,9 +216,9 @@
   window.metroOpen = function(){
     var c = get('ks_metro3'), names = window.metroNames();
     var opts = function(v){ return '<option value="">— Station chuno —</option>' + names.map(function(x){ return '<option' + (x === v ? ' selected' : '') + '>' + x + '</option>'; }).join(''); };
-    var side = function(id, v, icon){ return '<div><input class="input" type="search" data-find="' + id + '" placeholder="' + icon + ' Search"><div></div><select class="input" id="' + id + '">' + opts(v) + '</select></div>'; };
+    var side = function(id, v, label){ return '<div><small>' + label + '</small><input class="input" type="search" autocomplete="off" data-find="' + id + '" placeholder="Station likho…"><select id="' + id + '" hidden>' + opts(v) + '</select><div class="mt-dd" data-dd="' + id + '" hidden></div></div>'; };
     box = openModal('<div class="mt-ban"><div class="mt-top"><b>🚇 Delhi Metro</b><button type="button" id="mtX">✕</button></div><div class="mt-run">' + TRAIN + '</div><div class="mt-rail"></div></div>' +
-      '<div class="mt-sel">' + side('mtFrom', c.from, '🟢') + '<button type="button" class="btn ghost sm" id="mtSwap">⇄</button>' + side('mtTo', c.to, '🔴') + '</div>' +
+      '<div class="mt-sel">' + side('mtFrom', c.from, '🟢 Kahan se') + '<button type="button" class="btn ghost sm" id="mtSwap">⇄</button>' + side('mtTo', c.to, '🔴 Kahan tak') + '</div>' +
       '<details><summary>⚙️ Saved route · WhatsApp · Kiraya</summary><div id="mtAuto"></div></details>' +
       '<div id="mtPlan"></div><div class="mt-line" id="mtLine"></div><div class="mt-dash"><div class="mt-spd"><svg viewBox="0 0 100 62"><path d="M10 54a40 40 0 0 1 80 0" class="bg"/><path d="M10 54a40 40 0 0 1 80 0" class="fg" id="mtArc" pathLength="100"/></svg><b id="mtKm">--</b><small id="mtTop">km/h</small></div><div id="mtOut">' + state + '</div></div>' +
       '<div class="mt-btns"><button type="button" class="btn" id="mtGo">▶ Start</button><button type="button" class="btn ghost" id="mtStop">■ Stop</button><button type="button" class="btn ghost" id="mtTest">📳 Test</button></div>' +
@@ -216,11 +227,20 @@
     box.querySelector('.modal').classList.add('mt-c');
     var pick = function(sel){ sel.dispatchEvent(new Event('change', { bubbles: true })); };
     var md = box.querySelector('.modal');
-    md.addEventListener('input', function(e){
-      var id = e.target.dataset.find; if (!id) return;
-      var q = e.target.value.trim().toLowerCase(), found = q ? names.filter(function(n){ return n.toLowerCase().indexOf(q) > -1; }).slice(0, 8) : [];
-      e.target.nextElementSibling.innerHTML = found.map(function(n){ return '<button type="button" class="btn ghost sm" data-for="' + id + '" data-st="' + n + '" style="margin:0 6px 6px 0">' + n + '</button>'; }).join('') || (q ? '<p class="muted">Station nahi mila</p>' : '');
-    }); md.style.overflowY = 'auto';
+    var dd = function(id){ return md.querySelector('[data-dd="' + id + '"]'); };
+    var close = function(){ [].forEach.call(md.querySelectorAll('.mt-dd'), function(x){ x.hidden = true; }); sync(); };
+    /* likhe hue se shuru hone wale naam pehle; har naam ke saath uski line ke colour */
+    var suggest = function(id, text){
+      var q = text.trim().toLowerCase(), found = names.filter(function(n){ return n.toLowerCase().indexOf(q) > -1; });
+      found.sort(function(a, b){ return (b.toLowerCase().indexOf(q) === 0) - (a.toLowerCase().indexOf(q) === 0); });
+      var x = dd(id);
+      x.innerHTML = found.map(function(n){ return '<button type="button" data-for="' + id + '" data-st="' + n + '"><span>' + n + '</span>' + window.metroColorsOf(n).map(function(c){ return '<em style="background:' + c + '"></em>'; }).join('') + '</button>'; }).join('') || '<p class="muted">Station nahi mila</p>';
+      x.hidden = false; x.scrollTop = 0;
+    };
+    md.addEventListener('input', function(e){ var id = e.target.dataset.find; if (id) suggest(id, e.target.value); });
+    md.addEventListener('focusin', function(e){ var id = e.target.dataset.find; if (!id) return; close(); e.target.value = ''; suggest(id, ''); });
+    md.addEventListener('keydown', function(e){ if (e.key === 'Escape' || e.key === 'Enter'){ if (e.key === 'Enter'){ var b = dd(e.target.dataset.find); if (b && b.querySelector('button') && e.target.value) b.querySelector('button').click(); } e.target.blur(); close(); } });
+ md.style.overflowY = 'auto';
     /* full screen */
     box.style.setProperty('padding', '0', 'important');
     [['width','100%'],['max-width','100%'],['height','100%'],['max-height','100%'],['margin','0'],['border-radius','0'],['box-sizing','border-box'],['padding-top','calc(14px + env(safe-area-inset-top, 0px))']].forEach(function(x){ md.style.setProperty(x[0], x[1], 'important'); });
@@ -231,7 +251,9 @@
       if (id === 'mtTest') buzz();
       if (e.target.closest('#mtX')) box.remove();
       if (id === 'mtSwap'){ var a = el('mtFrom').value; el('mtFrom').value = el('mtTo').value; el('mtTo').value = a; pick(el('mtFrom')); }
-      if (e.target.dataset.st){ var sel = el(e.target.dataset.for); sel.value = e.target.dataset.st; e.target.parentNode.previousElementSibling.value = ''; e.target.parentNode.innerHTML = ''; pick(sel); }
+      var st = e.target.closest('[data-st]');
+      if (st){ var sel = el(st.dataset.for); sel.value = st.dataset.st; if (document.activeElement) document.activeElement.blur(); close(); pick(sel); }
+      else if (!e.target.dataset.find && !e.target.closest('.mt-dd')) close();
     });
     md.addEventListener('change', function(e){ if (e.target.id !== 'mtFrom' && e.target.id !== 'mtTo') return; put('ks_metro3', { from: el('mtFrom').value, to: el('mtTo').value }); if (watch !== null || N) stop(); route(); });
     route(); if (N) watchNative();

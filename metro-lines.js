@@ -70,6 +70,9 @@
     var name = L[e.l].n.split(' (')[0].split(' ')[1], s = L[e.l].s;
     return { name: name, color: COL[name] || '#dc2626', dir: s[0] === s[s.length - 1] ? '' : s[e.d > 0 ? s.length - 1 : 0] };
   };
+  window.metroColorsOf = function(n){
+    var out = []; L.forEach(function(l){ var c = window.metroEdge({ l: L.indexOf(l), d: 1 }).color; if (l.s.indexOf(n) > -1 && out.indexOf(c) < 0) out.push(c); }); return out;
+  };
   window.metroRoute = route;
   window.metroHtml = html;
   window.metroNames = function(){ return Object.keys(all).sort(); };
