@@ -12,7 +12,7 @@
     var msg = kind === 'test' ? 'Metro WhatsApp test' : (kind === 'start' ? 'Metro safar shuru: ' : 'Metro: pahunchne wala hu: ') + t.from + ' → ' + t.to;
     note(true, 'Bhej rahe hain…', msg);
     return api('metroTrip', { kind: kind, from: t.from, to: t.to, mins: t.mins, num: cfg().num || '' })
-      .then(function(r){ if (!r.sent) throw new Error('Server ne message nahi bheja'); note(true, 'Server ne message WhatsApp ko de diya', msg); })
+      .then(function(r){ if (!r.sent) throw new Error('Server ne message nahi bheja'); note(true, r.self ? 'Ye aapka hi linked WhatsApp number hai: message "Message yourself" chat me hai, notification nahi aayega. Notification ke liye doosra number daalo.' : 'Server ne message WhatsApp ko de diya', msg); })
       .catch(function(e){ var why = (e && e.message) || String(e); note(false, 'Nahi gaya: ' + why, msg); toast('WhatsApp nahi gaya: ' + why, true); });
   };
   var busy = false;

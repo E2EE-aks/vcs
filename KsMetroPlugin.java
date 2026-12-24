@@ -35,7 +35,7 @@ public class KsMetroPlugin extends Plugin {
     static final int ID = 7711;
     JSONArray path; LocationManager lm; PowerManager.WakeLock wl; Ringtone tone; boolean rang; final java.util.HashSet<Integer> told = new java.util.HashSet<>();
     final Handler h = new Handler(Looper.getMainLooper());
-    double at; long fixAt; boolean wa; String api = "", token = "", num = "";
+    double at; long fixAt; boolean begun; int prog, hits; boolean wa; String api = "", token = "", num = "";
 
     /* GPS 45 second se gayab (underground): ~2 min per station, interchange par 5 min extra maan kar andaza */
     final Runnable guess = new Runnable() { @Override public void run() {
@@ -113,7 +113,7 @@ public class KsMetroPlugin extends Plugin {
       if (i == null || "stop".equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
       try {
         path = new JSONArray(i.getStringExtra("path")); rang = false; told.clear(); running = true; text = "Location dhoond rahe hain…";
-        wa = i.getBooleanExtra("wa", false); api = i.getStringExtra("api"); token = i.getStringExtra("token"); num = i.getStringExtra("num"); at = 0; fixAt = System.currentTimeMillis();
+        wa = i.getBooleanExtra("wa", false); api = i.getStringExtra("api"); token = i.getStringExtra("token"); num = i.getStringExtra("num"); at = 0; fixAt = System.currentTimeMillis(); begun = false; prog = 0; hits = 0;
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, note(text, "metro"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION); else startForeground(ID, note(text, "metro"));
         if (wl == null) { wl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ks:metro"); wl.acquire(3 * 60 * 60 * 1000L); }
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
@@ -140,11 +140,23 @@ public class KsMetroPlugin extends Plugin {
           double d = dist(la, lo, ay + t * y, ax + t * (b.getDouble(2) - ax));
           if (d < best) { best = d; next = i + 1; }
         }
-        if (best <= 2000) { at = next - 1; fixAt = System.currentTimeMillis(); }
+        if (rang) return;
+        if (!begun) {
+          JSONArray f = path.getJSONArray(0);
+          if (dist(la, lo, f.getDouble(1), f.getDouble(2)) <= 700 || (next == 1 && best <= 500)) begun = true;
+          else { fixAt = System.currentTimeMillis(); show("GPS aapko " + f.getString(0) + " se door dikha raha hai. Wahan pahunchne par tracking shuru hogi.", "metro"); return; }
+        }
+        if (best <= 2000) {
+          int cand = next - 1;
+          if (cand > prog + 1) { if (++hits >= 3) { prog = cand; hits = 0; } }
+          else { hits = 0; if (cand > prog) prog = cand; }
+          at = prog; fixAt = System.currentTimeMillis();
+        }
+        next = prog + 1;
         JSONArray end = path.getJSONArray(n - 1);
         double toEnd = dist(la, lo, end.getDouble(1), end.getDouble(2));
         if (rang) return;
-        if (toEnd <= 500) { ring(end.getString(0)); return; }
+        if (toEnd <= 500 && prog >= n - 2) { ring(end.getString(0)); return; }
         for (int i = 1; i < n - 1; i++) {
           JSONArray c = path.getJSONArray(i);
           if (c.optInt(3) != 1 || told.contains(i) || dist(la, lo, c.getDouble(1), c.getDouble(2)) > 500) continue;
@@ -152,7 +164,7 @@ public class KsMetroPlugin extends Plugin {
         }
         if (best > 2000) { show("Aap chune hue raaste se door ho. Start station check karo.", "metro"); return; }
         JSONArray s = path.getJSONArray(next);
-        if (next < n - 1 && dist(la, lo, s.getDouble(1), s.getDouble(2)) < 150) s = path.getJSONArray(++next);
+        if (next < n - 1 && dist(la, lo, s.getDouble(1), s.getDouble(2)) < 150) { s = path.getJSONArray(++next); prog = next - 1; }
         double m = dist(la, lo, s.getDouble(1), s.getDouble(2));
         for (int j = next; j + 1 < n; j++) m += dist(path.getJSONArray(j).getDouble(1), path.getJSONArray(j).getDouble(2), path.getJSONArray(j + 1).getDouble(1), path.getJSONArray(j + 1).getDouble(2));
         show((n - next) + " station baaki · ~" + String.format(java.util.Locale.US, "%.1f", m / 1000) + " km\nAgla: " + s.getString(0) + "\nUtarna: " + end.getString(0), "metro");

@@ -98,7 +98,7 @@
     clearInterval(poll); poll = setInterval(function(){ N.status().then(function(s){ show(String(s.running ? s.text : 'Band hai').replace(/\n/g, '<br>')); if (!s.running) clearInterval(poll); }); }, 2000);
   }
   function web(pl, q){
-    var n = q.length - 1;
+    var n = q.length - 1, begun = false, prog = 0, hits = 0;
     watch = navigator.geolocation.watchPosition(function(g){
       var p = [g.coords.latitude, g.coords.longitude];
       if (g.coords.accuracy > 300) return show('📡 GPS kamzor hai (underground me aisa hota hai)');
@@ -108,11 +108,22 @@
         var t = Math.max(0, Math.min(1, ((p[1]-a[1])*k*x + (p[0]-a[0])*y) / (x*x + y*y || 1))), d = dist(p, [a[0]+t*y, a[1]+t*(b[1]-a[1])]);
         if (d < best){ best = d; next = i + 1; }
       }
+      /* tick tabhi: safar start station se shuru ho, aur aage ek-ek station badhe (door ki chhalaang 3 baar pakki ho tab) */
+      if (!begun){
+        if (dist(p, q[0]) <= 700 || (next === 1 && best <= 500)) begun = true;
+        else return show('⏳ GPS aapko ' + pl.from + ' se ' + (dist(p, q[0])/1000).toFixed(1) + ' km door dikha raha hai (±' + Math.round(g.coords.accuracy) + ' m). Wahan pahunchne par tracking shuru hogi, ya Start station badlo.');
+      }
+      if (best <= 2000){
+        var cand = next - 1;
+        if (cand > prog + 1){ if (++hits >= 3){ prog = cand; hits = 0; } }
+        else { hits = 0; if (cand > prog) prog = cand; }
+        if (prog + 1 < n && dist(p, q[prog + 1]) < 150) prog++;
+      }
+      next = prog + 1;
       var end = dist(p, q[n]);
-      if (end <= 500){ if (!rung.end){ rung.end = 1; window.metroAuto.arrived(); var c = 0; buzz(1); alarm = setInterval(function(){ if (++c > 16) clearInterval(alarm); buzz(1); }, 3500); toast('🚇 ' + pl.to + ' aane wala hai!'); } return show('🔔 ' + pl.to + ' aa gaya! ' + Math.round(end) + ' m'); }
+      if (end <= 500 && prog >= n - 2){ if (!rung.end){ rung.end = 1; window.metroAuto.arrived(); var c = 0; buzz(1); alarm = setInterval(function(){ if (++c > 16) clearInterval(alarm); buzz(1); }, 3500); toast('🚇 ' + pl.to + ' aane wala hai!'); } return show('🔔 ' + pl.to + ' aa gaya! ' + Math.round(end) + ' m'); }
       Object.keys(pl.change).forEach(function(i){ if (!rung[i] && dist(p, q[i]) <= 500){ rung[i] = 1; buzz(); toast('🔁 ' + pl.names[i] + ' aane wala hai: ' + pl.change[i] + ' Line pakdo'); } });
       if (best > 2000) return show('⚠️ Aap chune hue raaste se door ho (' + (best/1000).toFixed(1) + ' km)');
-      if (next < n && dist(p, q[next]) < 150) next++;
       var m = dist(p, q[next]); for (var j = next; j < n; j++) m += dist(q[j], q[j+1]);
       show('<div style="font-size:28px;font-weight:800">' + (n - next + 1) + ' station baaki</div><div style="font-size:19px">📏 ~' + (m/1000).toFixed(1) + ' km</div><div class="muted">Agla: <b>' + pl.names[next] + '</b></div>');
     }, function(e){ stop(e.code === 1 ? '❌ Location permission allow karo' : '📡 Location nahi mili, dobara Start dabao'); }, { enableHighAccuracy: true, maximumAge: 5000 });

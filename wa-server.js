@@ -2623,5 +2623,6 @@ module.exports = function makeWhatsApp(o) {
     const ids = [...users.keys()].filter(u => hasSaved(u));
     Promise.race([Promise.all(ids.map(u => backup(u))), new Promise(r => setTimeout(r, 9000))]).catch(() => {}).then(() => process.exit(0));
   });
-  return { actions: ACTIONS, route, upload, media, max: MAX, sendText, notifyUser, isOpen, licCfg, readShot, dl: () => DL };
+  const isSelf = (uid, to) => { try { return toJid(to).split('@')[0] === digits(st(uid).number); } catch (e) { return false; } };
+  return { actions: ACTIONS, route, upload, media, max: MAX, isSelf, sendText, notifyUser, isOpen, licCfg, readShot, dl: () => DL };
 };

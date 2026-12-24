@@ -1695,7 +1695,7 @@ function makeApp(store, env) {
     const n = attNow(), mins = Math.min(300, Math.max(0, Number(r.mins) || 0));
     const head = r.kind === 'test' ? '✅ *Metro WhatsApp test*' : r.kind === 'start' ? '🚇 *Metro safar shuru*' : '🔔 *Metro: pahunchne wale hain*';
     await WA.sendText('ADMIN', to, head + (r.kind === 'test' ? '' : '\n' + clean(r.from) + ' → ' + clean(r.to)) + (r.kind === 'start' && mins ? '\n⏱️ ETA ~' + mins + ' min' : '') + '\n🕒 ' + n.hm + ' IST');
-    return { ok: true, sent: true };
+    return { ok: true, sent: true, self: WA.isSelf('ADMIN', to) };
   }
   const fastMetro = body => {
     let r; try { r = JSON.parse(body); } catch (e) { return null; }
