@@ -18,21 +18,80 @@ import org.json.JSONArray;
 public class KsMetroPlugin extends Plugin {
   static volatile String text = "";
   static volatile boolean running = false;
+  static volatile long arrivedAt = 0;
 
   @PluginMethod public void start(PluginCall call) {
     Context c = getContext();
     if (c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) { call.reject("PERM"); return; }
-    Intent i = new Intent(c, MetroService.class).putExtra("path", call.getArray("path").toString());
+    Intent i = new Intent(c, MetroService.class).putExtra("path", call.getArray("path").toString())
+      .putExtra("wa", call.getBoolean("wa", false)).putExtra("api", call.getString("api", "")).putExtra("token", call.getString("token", ""));
     try { if (Build.VERSION.SDK_INT >= 26) c.startForegroundService(i); else c.startService(i); call.resolve(); }
     catch (Exception e) { call.reject(e.getMessage()); }
   }
   @PluginMethod public void stop(PluginCall call) { getContext().stopService(new Intent(getContext(), MetroService.class)); call.resolve(); }
-  @PluginMethod public void status(PluginCall call) { JSObject o = new JSObject(); o.put("running", running); o.put("text", text); call.resolve(o); }
+  @PluginMethod public void status(PluginCall call) { JSObject o = new JSObject(); o.put("running", running); o.put("text", text); o.put("arrivedAt", getContext().getSharedPreferences("ks_metro", 0).getLong("arrivedAt", 0)); call.resolve(o); }
 
   public static class MetroService extends Service implements LocationListener {
     static final int ID = 7711;
     JSONArray path; LocationManager lm; PowerManager.WakeLock wl; Ringtone tone; boolean rang; final java.util.HashSet<Integer> told = new java.util.HashSet<>();
     final Handler h = new Handler(Looper.getMainLooper());
+    double at; long fixAt; boolean wa; String api = "", token = "";
+
+    /* GPS 45 second se gayab (underground): ~2 min per station, interchange par 5 min extra maan kar andaza */
+    final Runnable guess = new Runnable() { @Override public void run() {
+      try {
+        long gap = System.currentTimeMillis() - fixAt;
+        if (!rang && gap > 45000) {
+          double p = at, left = gap / 1000.0; int n = path.length();
+          while (left > 0 && p < n - 1) {
+            int nx = (int) p + 1; double need = (nx - p) * 120;
+            if (left < need) { p += left / 120; break; }
+            left -= need; p = nx;
+            if (nx < n - 1 && path.getJSONArray(nx).optInt(3) == 1) left -= 300;
+          }
+          for (int i = 1; i < n - 1; i++) if (path.getJSONArray(i).optInt(3) == 1 && p >= i - 0.5) change(i);
+          if (p >= n - 1.5) ring(path.getJSONArray(n - 1).getString(0));
+          else show("GPS nahi mil raha · andaaza: ~" + (int) Math.ceil(n - 1 - p) + " station baaki", "metro");
+        }
+      } catch (Exception ignored) {}
+      if (!rang) h.postDelayed(this, 15000);
+    } };
+
+    /* interchange: bina aawaz ka notification (screen band par bhi dikhe) + vibration */
+    void change(int i) throws Exception {
+      if (told.contains(i)) return;
+      told.add(i);
+      JSONArray c = path.getJSONArray(i);
+      String t = "🔁 " + c.getString(0) + " par utro, " + c.optString(4) + " Line ka platform pakdo";
+      NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+      Notification.Builder b;
+      if (Build.VERSION.SDK_INT >= 26) {
+        NotificationChannel nc = new NotificationChannel("metro_change", "Metro interchange", NotificationManager.IMPORTANCE_HIGH);
+        nc.setSound(null, null); nm.createNotificationChannel(nc);
+        b = new Notification.Builder(this, "metro_change");
+      } else b = new Notification.Builder(this);
+      nm.notify(ID + 1, b.setSmallIcon(android.R.drawable.ic_menu_mylocation).setContentTitle("Line badlo").setContentText(t).setStyle(new Notification.BigTextStyle().bigText(t)).setAutoCancel(true).build());
+      Vibrator vb = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+      long[] pt = { 0, 600, 300, 600, 300, 600 };
+      if (Build.VERSION.SDK_INT >= 26) vb.vibrate(VibrationEffect.createWaveform(pt, -1), new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build()); else vb.vibrate(pt, -1);
+    }
+
+    void arrive() {
+      arrivedAt = System.currentTimeMillis();
+      getSharedPreferences("ks_metro", 0).edit().putLong("arrivedAt", arrivedAt).apply();
+      if (!wa) return;
+      new Thread(() -> {
+        try {
+          org.json.JSONObject o = new org.json.JSONObject().put("action", "metroTrip").put("kind", "arrive").put("token", token)
+            .put("to", path.getJSONArray(path.length() - 1).getString(0)).put("from", path.getJSONArray(0).getString(0));
+          java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(api).openConnection();
+          c.setDoOutput(true); c.setConnectTimeout(20000); c.setReadTimeout(25000);
+          c.setRequestProperty("Content-Type", "text/plain;charset=utf-8");
+          try (java.io.OutputStream os = c.getOutputStream()) { os.write(o.toString().getBytes("UTF-8")); }
+          c.getResponseCode();
+        } catch (Exception ignored) {}
+      }).start();
+    }
 
     @Override public IBinder onBind(Intent i) { return null; }
 
@@ -54,6 +113,7 @@ public class KsMetroPlugin extends Plugin {
       if (i == null || "stop".equals(i.getAction())) { stopSelf(); return START_NOT_STICKY; }
       try {
         path = new JSONArray(i.getStringExtra("path")); rang = false; told.clear(); running = true; text = "Location dhoond rahe hain…";
+        wa = i.getBooleanExtra("wa", false); api = i.getStringExtra("api"); token = i.getStringExtra("token"); at = 0; fixAt = System.currentTimeMillis();
         if (Build.VERSION.SDK_INT >= 29) startForeground(ID, note(text, "metro"), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION); else startForeground(ID, note(text, "metro"));
         if (wl == null) { wl = ((PowerManager) getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ks:metro"); wl.acquire(3 * 60 * 60 * 1000L); }
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
@@ -62,6 +122,7 @@ public class KsMetroPlugin extends Plugin {
           if (lm.getAllProviders().contains(p)) lm.requestLocationUpdates(p, 3000, 0, this, Looper.getMainLooper());
         h.removeCallbacksAndMessages(null);
         h.postDelayed(this::stopSelf, 3 * 60 * 60 * 1000L);
+        h.postDelayed(guess, 15000);
       } catch (Exception e) { text = "Metro alert shuru nahi hua: " + e.getMessage(); stopSelf(); }
       return START_NOT_STICKY;
     }
@@ -79,6 +140,7 @@ public class KsMetroPlugin extends Plugin {
           double d = dist(la, lo, ay + t * y, ax + t * (b.getDouble(2) - ax));
           if (d < best) { best = d; next = i + 1; }
         }
+        if (best <= 2000) { at = next - 1; fixAt = System.currentTimeMillis(); }
         JSONArray end = path.getJSONArray(n - 1);
         double toEnd = dist(la, lo, end.getDouble(1), end.getDouble(2));
         if (rang) return;
@@ -86,11 +148,7 @@ public class KsMetroPlugin extends Plugin {
         for (int i = 1; i < n - 1; i++) {
           JSONArray c = path.getJSONArray(i);
           if (c.optInt(3) != 1 || told.contains(i) || dist(la, lo, c.getDouble(1), c.getDouble(2)) > 500) continue;
-          told.add(i);
-          Vibrator vb = (Vibrator) getSystemService(VIBRATOR_SERVICE);
-          long[] pt = { 0, 600, 300, 600, 300, 600 };
-          if (Build.VERSION.SDK_INT >= 26) vb.vibrate(VibrationEffect.createWaveform(pt, -1), new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ALARM).build()); else vb.vibrate(pt, -1);
-          android.widget.Toast.makeText(this, "Interchange: " + c.getString(0) + " par utro", android.widget.Toast.LENGTH_LONG).show();
+          change(i);
         }
         if (best > 2000) { show("Aap chune hue raaste se door ho. Start station check karo.", "metro"); return; }
         JSONArray s = path.getJSONArray(next);
@@ -103,6 +161,7 @@ public class KsMetroPlugin extends Plugin {
 
     void ring(String name) {
       rang = true;
+      arrive();
       ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(ID);
       show("🔔 " + name + " aane wala hai! Utarne ke liye taiyar ho jao", "metro_alarm");
       Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);

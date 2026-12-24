@@ -109,7 +109,7 @@
         if (d < best){ best = d; next = i + 1; }
       }
       var end = dist(p, q[n]);
-      if (end <= 500){ if (!rung.end){ rung.end = 1; var c = 0; buzz(1); alarm = setInterval(function(){ if (++c > 16) clearInterval(alarm); buzz(1); }, 3500); toast('🚇 ' + pl.to + ' aane wala hai!'); } return show('🔔 ' + pl.to + ' aa gaya! ' + Math.round(end) + ' m'); }
+      if (end <= 500){ if (!rung.end){ rung.end = 1; window.metroAuto.arrived(); var c = 0; buzz(1); alarm = setInterval(function(){ if (++c > 16) clearInterval(alarm); buzz(1); }, 3500); toast('🚇 ' + pl.to + ' aane wala hai!'); } return show('🔔 ' + pl.to + ' aa gaya! ' + Math.round(end) + ' m'); }
       Object.keys(pl.change).forEach(function(i){ if (!rung[i] && dist(p, q[i]) <= 500){ rung[i] = 1; buzz(); toast('🔁 ' + pl.names[i] + ' aane wala hai: ' + pl.change[i] + ' Line pakdo'); } });
       if (best > 2000) return show('⚠️ Aap chune hue raaste se door ho (' + (best/1000).toFixed(1) + ' km)');
       if (next < n && dist(p, q[next]) < 150) next++;
@@ -124,9 +124,9 @@
     load([pl.from, pl.to].concat(Object.keys(pl.change).map(function(i){ return pl.names[i]; }))).then(function(){
       if (!pos(pl.from) || !pos(pl.to)) return show('❌ Station ki location nahi mili. Internet check karo.');
       var q = points(pl);
-      if (!N) return web(pl, q);
+      if (!N){ window.metroAuto.started(pl, false); return web(pl, q); }
       navigator.geolocation.getCurrentPosition(function(){
-        N.start({ path: pl.names.map(function(x, i){ return [x, q[i][0], q[i][1], pl.change[i] ? 1 : 0]; }) }).then(function(){ toast('Alert chalu. Ab screen band kar sakte ho'); watchNative(); }).catch(function(){ show('❌ Alert shuru nahi hua. Location permission allow karo'); });
+        N.start(Object.assign({ path: pl.names.map(function(x, i){ return [x, q[i][0], q[i][1], pl.change[i] ? 1 : 0, pl.change[i] || '']; }) }, window.metroAuto.native())).then(function(){ window.metroAuto.started(pl, true); toast('Alert chalu. Ab screen band kar sakte ho'); watchNative(); }).catch(function(){ show('❌ Alert shuru nahi hua. Location permission allow karo'); });
       }, function(){ show('❌ Location ON karo aur permission allow karo'); }, { enableHighAccuracy: true, timeout: 20000 });
     });
   }
@@ -135,7 +135,7 @@
     var opts = function(v){ return '<option value="">— Station chuno —</option>' + names.map(function(x){ return '<option' + (x === v ? ' selected' : '') + '>' + x + '</option>'; }).join(''); };
     box = openModal('<div class="mt-hero"><h3>🚇 Delhi Metro</h3><div class="mt-run">' + TRAIN + '</div><div class="mt-rail"></div></div>' +
       '<p class="muted" style="margin-top:10px">🟢 Start station</p><select class="input" id="mtFrom">' + opts(c.from) + '</select><p class="muted" style="margin-top:8px">🔴 End station</p><select class="input" id="mtTo">' + opts(c.to) + '</select>' +
-      '<div id="mtPlan"></div><div class="mt-line" id="mtLine"></div><div class="mt-ends" id="mtEnds"></div><div id="mtOut">' + state + '</div>' +
+      '<div id="mtAuto"></div><div id="mtPlan"></div><div class="mt-line" id="mtLine"></div><div class="mt-ends" id="mtEnds"></div><div id="mtOut">' + state + '</div>' +
       '<div class="mt-btns"><button type="button" class="btn" id="mtGo">▶ Start</button><button type="button" class="btn ghost" id="mtStop">■ Stop</button><button type="button" class="btn ghost" id="mtTest">📳 Test</button></div>' +
       '<ul id="mtList" style="list-style:none;margin:10px 0;padding:0;max-height:220px;overflow-y:auto"></ul>' +
       '<p class="muted" style="font-size:12px">' + (N ? 'Start ke baad screen band kar sakte ho.' : 'Website me app khuli aur screen on rakho.') + ' Underground me GPS nahi milta, wahan apna dhyan rakho.</p><button type="button" class="btn ghost sm" id="mtX">Band karo</button>');
@@ -143,11 +143,12 @@
     md.addEventListener('click', function(e){
       var id = e.target.id;
       if (id === 'mtGo') start();
-      if (id === 'mtStop') stop();
+      if (id === 'mtStop'){ stop(); window.metroAuto.cancel(); }
       if (id === 'mtTest') buzz();
       if (id === 'mtX') box.remove();
     });
-    md.addEventListener('change', function(){ put('ks_metro3', { from: el('mtFrom').value, to: el('mtTo').value }); if (watch !== null || N) stop(); route(); });
+    md.addEventListener('change', function(e){ if (e.target.id !== 'mtFrom' && e.target.id !== 'mtTo') return; put('ks_metro3', { from: el('mtFrom').value, to: el('mtTo').value }); if (watch !== null || N) stop(); route(); });
     route(); if (N) watchNative();
+    window.metroAuto.panel(box, function(a, b){ el('mtFrom').value = a; el('mtTo').value = b; put('ks_metro3', { from: a, to: b }); route(); start(); });
   };
 })();

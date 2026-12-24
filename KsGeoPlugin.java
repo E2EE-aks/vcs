@@ -132,13 +132,33 @@ public class KsGeoPlugin extends Plugin {
     return new JSONObject(txt);
   }
 
+  static void askMetro(Context c) {
+    try {
+      NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+      Notification.Builder b;
+      if (Build.VERSION.SDK_INT >= 26) {
+        NotificationChannel ch = new NotificationChannel("metro_ask", "Metro safar poochho", NotificationManager.IMPORTANCE_DEFAULT);
+        ch.setSound(null, null); nm.createNotificationChannel(ch);
+        b = new Notification.Builder(c, "metro_ask");
+      } else b = new Notification.Builder(c);
+      b.setSmallIcon(android.R.drawable.ic_menu_mylocation).setAutoCancel(true).setContentTitle("🚇 Metro alert chalu karun?").setContentText("App kholo > Profile > Metro > apna saved route dabao");
+      Intent open = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+      if (open != null) b.setContentIntent(PendingIntent.getActivity(c, 7351, open, flags(false)));
+      nm.notify(7351, b.build());
+    } catch (Exception e) {}
+  }
+
   /* one alert per visit: sent on coming in, ready again after going well away */
   static void metroCheck(Context c, SharedPreferences sp, Location l) {
     try {
       if (l == null || l.getAccuracy() > 500f) return;
       float[] d = new float[1];
       Location.distanceBetween(l.getLatitude(), l.getLongitude(), METRO_LAT, METRO_LNG, d);
-      if (d[0] > METRO_RADIUS + 300f) { sp.edit().putBoolean("metroIn", false).apply(); return; }
+      if (d[0] > METRO_RADIUS + 300f) { sp.edit().putBoolean("metroIn", false).putBoolean("metroAsk", false).apply(); return; }
+      if (d[0] <= METRO_RADIUS && !sp.getBoolean("metroAsk", false)) {
+        sp.edit().putBoolean("metroAsk", true).apply();
+        askMetro(c);
+      }
       if (d[0] > METRO_RADIUS || sp.getBoolean("metroIn", false)) return;
       String api = sp.getString("api", ""), token = sp.getString("token", "");
       if (api.length() == 0 || token.length() == 0) return;

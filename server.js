@@ -1683,8 +1683,20 @@ function makeApp(store, env) {
     if (!r || r.action !== 'battAlert') return null;
     return Promise.resolve().then(() => battRoute(r)).catch(errOut);
   };
+  async function metroTripRoute(r) {
+    const uid = globalThis.checkToken_(r.token); if (!uid) globalThis.fail_('Session expired. Please log in again.', 'AUTH');
+    if (uid !== 'ADMIN') globalThis.fail_('Only the main admin can use this.', 'PERM');
+    if (!WA.isOpen('ADMIN')) globalThis.fail_('WhatsApp connected nahi hai.', 'VCSWA');
+    const to = await vwTo(); if (!to) globalThis.fail_('Alert number set nahi hai.', 'VCSWA');
+    const clean = s => String(s || '').replace(/[^\w .()\-]/g, '').slice(0, 60);
+    const n = attNow(), mins = Math.min(300, Math.max(0, Number(r.mins) || 0));
+    const head = r.kind === 'start' ? '🚇 *Metro safar shuru*' : '🔔 *Metro: pahunchne wale hain*';
+    await WA.sendText('ADMIN', to, head + '\n' + clean(r.from) + ' → ' + clean(r.to) + (r.kind === 'start' && mins ? '\n⏱️ ETA ~' + mins + ' min' : '') + '\n🕒 ' + n.hm + ' IST');
+    return { ok: true, sent: true };
+  }
   const fastMetro = body => {
     let r; try { r = JSON.parse(body); } catch (e) { return null; }
+    if (r && r.action === 'metroTrip') return Promise.resolve().then(() => metroTripRoute(r)).catch(errOut);
     if (!r || r.action !== 'geoAlert') return null;
     return Promise.resolve().then(() => metroRoute(r)).catch(errOut);
   };
