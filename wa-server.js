@@ -2051,7 +2051,7 @@ module.exports = function makeWhatsApp(o) {
         if (!self || ((await selfChat(s, wm)) && !(s.botSent && s.botSent.has(wm.key.id)) && tsOf(wm.messageTimestamp) >= (s.openAt || 0) - 2000)) {
           if (flowSeen.has(wm.key.id)) return;                                 // the same answer delivered twice
           const ci = (unwrap(wm.message).extendedTextMessage || {}).contextInfo, cur = botState.get(jid);
-          const out = await o.flow({ from: self ? s.number : (pnOf(s, jid) || '').split('@')[0], text: k.text, quoted: ci && ci.stanzaId ? String(ci.stanzaId) : '', menuOpen: !!(cur && Date.now() - cur.at <= BOT_TTL) });
+          const out = await o.flow({ from: self ? s.number : String(pnOf(s, jid) || wm.key.senderPn || wm.key.remoteJidAlt || '').split('@')[0], text: k.text, quoted: ci && ci.stanzaId ? String(ci.stanzaId) : '', menuOpen: !!(cur && Date.now() - cur.at <= BOT_TTL) });
           if (out) { flowSeen.add(wm.key.id); if (flowSeen.size > 300) flowSeen.clear(); await s.sock.sendMessage(jid, { text: out }); return; }
         }
       }

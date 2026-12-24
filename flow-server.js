@@ -25,6 +25,15 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
     return withWb(() => { P().setProperty(KEY, txt); return true; });
   };
 
+  const full = s => { const x = digits(s); return x.length === 10 ? '91' + x : x; };
+  /* app users for the "kis user ka reminder" list, each with the number we already know (dual login, else WhatsApp helper) */
+  const users = () => withWb(() => {
+    const json = k => { try { return JSON.parse(P().getProperty(k) || '{}') || {}; } catch (e) { return {}; } };
+    const bot = json('WA_BOT_CFG').bind || {};
+    const list = [{ id: 'ADMIN', name: 'Main admin (main)' }].concat(globalThis.readUsers_().filter(u => u.active).map(u => ({ id: u.id, name: u.name || u.username })));
+    return list.map(u => Object.assign(u, { wa: full(json('DUAL_' + u.id).phone || Object.keys(bot).find(n => bot[n] && bot[n].acc === u.id) || '') }));
+  });
+
   /* the latest scheduled time that is <= n (null = none) */
   function slotOf(t, n) {
     const today = Math.floor(n / DAY), tm = hmM(t.time);
@@ -50,7 +59,7 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
   }
   const quiet = (cfg, n) => { const a = hmM(cfg.qFrom), b = hmM(cfg.qTo), x = n % DAY; if (a < 0 || b < 0 || a === b) return false; return a < b ? x >= a && x < b : x >= a || x < b; };
   const log = (t, slot, done, at) => { t.hist = [{ slot, done, at }].concat(t.hist || []).slice(0, 10); };
-  const alertText = (t, c) => (c.n ? '🔁 *Reminder ' + (c.n + 1) + '*' : '🔔 *Flow alert*') + '\n\n📌 *' + t.title + '*' + (t.note ? '\n📝 ' + t.note : '') + '\n🕒 ' + fmt(c.slot)
+  const alertText = (t, c) => (c.n ? '🔁 *Reminder ' + (c.n + 1) + '*' : '🔔 *Flow alert*') + (t.userName ? '\n\n👤 ' + t.userName : '') + '\n\n📌 *' + t.title + '*' + (t.note ? '\n📝 ' + t.note : '') + '\n🕒 ' + fmt(c.slot)
     + '\n\n*Kya task complete hua?*\n1️⃣ Haan\n2️⃣ Nahi\n\n_1 ya 2 bhejo. Ek se zyada task pending hon to is message ko Reply karke bhejo._';
 
   async function tick() {
@@ -68,7 +77,7 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
         }
         const c = t.cyc; if (!c || c.done) continue;
         if (c.n && (n - c.last < t.repeat || quiet(d.cfg, n))) continue;
-        const to = digits(d.cfg.to || def); if (!to) continue;
+        const to = full(t.to || d.cfg.to || def); if (!to) continue;
         try {
           const mid = await WA.sendText('ADMIN', to, alertText(t, c));
           c.n++; c.last = n; c.to = to; if (typeof mid === 'string') c.mids = (c.mids || []).concat(mid).slice(-8);
@@ -112,7 +121,7 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
     if (t.freq === 'hourly') { t.every = Math.min(12, Math.max(1, Math.round(+x.every) || 1)); t.end = hmM(x.end) >= 0 ? x.end : '23:59'; if (hmM(t.end) < hmM(t.time)) fail('"Kab tak" wala time shuru ke time ke baad ka hona chahiye.'); }
     return t;
   }
-  const view = async d => { let def = ''; try { def = String((await defTo()) || ''); } catch (e) {} return { ok: true, tasks: d.tasks, cfg: d.cfg, def, wa: !!WA.isOpen('ADMIN') }; };
+  const view = async d => { let def = '', list = []; try { def = String((await defTo()) || ''); } catch (e) {} try { list = await users(); } catch (e) { warn('Flow users', e && e.message); } return { ok: true, tasks: d.tasks, cfg: d.cfg, def, users: list, wa: !!WA.isOpen('ADMIN') }; };
 
   async function route(r) {
     const uid = globalThis.checkToken_(r.token); if (!uid) globalThis.fail_('Session expired. Please log in again.', 'AUTH');
@@ -133,9 +142,18 @@ module.exports = function ({ warn, withWb, WA, defTo, now = Date.now }) {
       } else if (r.action === 'flowSave') {
         const t = clean(r.task || {}), old = d.tasks.find(x => x.id === (r.task || {}).id);
         if (t.freq === 'once' && dateD(t.date) * DAY + hmM(t.time) < n) fail('Ye time nikal chuka hai. Aage ka time chuno.');
+        const x = r.task || {}; t.user = ''; t.userName = ''; t.to = full(x.to);
+        if (x.user) {
+          const u = (await users()).find(v => v.id === x.user); if (!u) fail('Ye user nahi mila.');
+          t.user = u.id; t.userName = u.name; t.to = t.to || u.wa;
+          if (!t.to) fail(u.name + ' ka number saved nahi hai. "Kis number par" me number likho.');
+        }
+        if (t.to && (t.to.length < 11 || t.to.length > 15)) fail('Number galat hai. 10 digit ka mobile number likho.');
         if (old) {
+          const newTo = (old.to || '') !== t.to;
           const moved = ['freq', 'time', 'date', 'dom', 'days', 'every', 'end'].some(k => JSON.stringify(old[k]) !== JSON.stringify(t[k]));
           Object.assign(old, t); if (moved) { old.since = n; old.cyc = null; old.on = true; }
+          else if (newTo && old.cyc && !old.cyc.done) Object.assign(old.cyc, { n: 0, last: 0, mids: [], to: '' });   // pending round goes to the new number
         } else {
           if (d.tasks.length >= 40) fail('Zyada se zyada 40 task.');
           d.tasks.push(Object.assign({ id: 'f' + now().toString(36) + Math.random().toString(36).slice(2, 6), on: true, since: n, cyc: null, hist: [] }, t));
