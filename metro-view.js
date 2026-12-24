@@ -54,6 +54,10 @@
       + '.mt-c #mtPlan{display:flex;flex-wrap:wrap;align-items:center;gap:5px}.mt-pill{color:#fff;border-radius:20px;padding:3px 10px;font-weight:700;font-size:12px}.mt-chg{font-weight:800;font-size:12px}'
       + '.mt-c .mt-line{margin:0 18px}'
       + '.mt-c #mtList li{background:var(--card);border-radius:8px;padding:3px 5px;box-shadow:0 1px 4px rgba(15,23,42,.08)}';
+    /* app ki style.css saari animation band karti hai; Metro screen par inhe jaan boojh kar chalu rakha hai */
+    st.textContent += '.mt-c .mt-run{height:44px}.mt-c .mt-run svg{width:110px;left:-115px;animation:mtRun var(--sp,5s) linear infinite!important}'
+      + '.mt-c .mt-run .mt-wh{animation:mtSpin .6s linear infinite!important}.mt-c .mt-rail{animation:mtRail .5s linear infinite!important}'
+      + '.mt-c .mt-ban{animation:mtSky 8s linear infinite!important}.mt-c .mt-line .me svg{animation:mtBob .5s ease-in-out infinite alternate!important}.mt-c .cur{animation:mtPulse 1s ease-out infinite!important}';
     document.head.appendChild(st);
   })();
   /* station ki location OpenStreetMap se (ek baar, phir phone me save) */
@@ -82,6 +86,7 @@
     return q;
   }
   var at = -1, COLS = [], top = 0, stale = null, last = null;
+  var ink = function(c){ return 'color-mix(in srgb, ' + c + ' 75%, var(--text, #111827))'; };
   /* GPS se speed (m/s); null = pata nahi */
   function speed(v){
     clearTimeout(stale);
@@ -93,7 +98,7 @@
     el('mtTop').textContent = top ? 'km/h · max ' + top : 'km/h';
     el('mtArc').style.strokeDasharray = Math.min(100, (kmh || 0) / 90 * 100) + ' 100';
     var sec = (kmh === null ? 5 : kmh < 3 ? 12 : Math.max(1.4, 6 - kmh / 15)).toFixed(0) + 's', t = box.querySelector('.mt-run svg');
-    if (t && t.style.animationDuration !== sec) t.style.animationDuration = sec;
+    if (t && t.style.getPropertyValue('--sp') !== sec) t.style.setProperty('--sp', sec);
   }
   function move(){
     var line = el('mtLine'); if (!line || !line.querySelector('.me')) return;
@@ -126,7 +131,7 @@
     el('mtPlan').innerHTML = '<b>' + n + ' stn · ' + changes.length + ' change</b>' + legs.map(function(g, i){
       return (i ? '<span class="mt-chg">🔁 ' + pl.names[changes[i - 1]] + '</span>' : '') + '<span class="mt-pill" style="background:' + g.color + (g.name === 'Yellow' ? ';color:#1f2937' : '') + '">' + g.name + ' · ' + g.n + (g.dir ? ' · ' + g.dir.replace(/ \(.*\)/, '') + ' side' : '') + '</span>';
     }).join('');
-    el('mtList').innerHTML = P.map(function(x, i){ return '<li data-ch="' + (pl.change[i] ? 1 : '') + '" style="animation-delay:' + i * 25 + 'ms"><span style="border-color:' + COLS[i] + '"></span>' + (pl.change[i] ? '🔁 ' : '') + x + '</li>'; }).join('');
+    el('mtList').innerHTML = P.map(function(x, i){ return '<li data-ch="' + (pl.change[i] ? 1 : '') + '" style="color:' + ink(COLS[i]) + '"><span style="border-color:' + COLS[i] + '"></span>' + (pl.change[i] ? '🔁 ' : '') + x + '</li>'; }).join('');
     move();
   }
   function buzz(long){
@@ -234,7 +239,7 @@
       var q = text.trim().toLowerCase(), found = names.filter(function(n){ return n.toLowerCase().indexOf(q) > -1; });
       found.sort(function(a, b){ return (b.toLowerCase().indexOf(q) === 0) - (a.toLowerCase().indexOf(q) === 0); });
       var x = dd(id);
-      x.innerHTML = found.map(function(n){ return '<button type="button" data-for="' + id + '" data-st="' + n + '"><span>' + n + '</span>' + window.metroColorsOf(n).map(function(c){ return '<em style="background:' + c + '"></em>'; }).join('') + '</button>'; }).join('') || '<p class="muted">Station nahi mila</p>';
+      x.innerHTML = found.map(function(n){ return '<button type="button" data-for="' + id + '" data-st="' + n + '"><span style="color:' + ink(window.metroColorsOf(n)[0]) + '">' + n + '</span>' + window.metroColorsOf(n).map(function(c){ return '<em style="background:' + c + '"></em>'; }).join('') + '</button>'; }).join('') || '<p class="muted">Station nahi mila</p>';
       x.hidden = false; x.scrollTop = 0;
     };
     md.addEventListener('input', function(e){ var id = e.target.dataset.find; if (id) suggest(id, e.target.value); });
