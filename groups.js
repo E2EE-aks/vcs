@@ -15,7 +15,7 @@
     { id: 'talk', lb: 'Communication', ic: 'chat', em: '💬', items: [['chat', 'Chat'], ['whatsapp', 'WhatsApp'], ['telegram', 'Telegram'], ['mail', 'Mail']] },
     { id: 'vault', lb: 'Saved', ic: 'lock', em: '🔐', items: [['passwords', 'Passwords'], ['links', 'Links'], ['websites', 'Websites']] },
     { id: 'tools', lb: 'Tools', ic: 'grid', em: '🧰', items: [['aitab', 'AI'], ['pic2pdf', 'Pic2PDF'], ['pdf2pics', 'PDF2Pics'], ['ftp', 'FTP'], ['statuses', 'Status Saver'], ['youtube', 'YouTube'], ['ytdl', 'YT Download']] },
-    { id: 'admin', lb: 'Admin', ic: 'shield', em: '⚙️', admin: true, items: [['logins', 'Logins'], ['deploy', 'Deploy'], ['updates', 'Updates'], ['version', 'Version'], ['config', 'Config'], ['settings', 'Settings']] }
+    { id: 'admin', lb: 'Admin', ic: 'shield', em: '⚙️', admin: true, items: [['logins', 'Logins'], ['deploy', 'Deploy'], ['updates', 'Updates'], ['version', 'Version'], ['config', 'Config']] }
   ];
   var SV = function(p){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + p + '</svg>'; };
   var ICON = {

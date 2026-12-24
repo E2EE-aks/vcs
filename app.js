@@ -2862,6 +2862,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') setMenu(fals
 })();
 
 function go(v){
+  if (v === 'settings') v = 'profile';   // Settings now lives inside Profile
   setMenu(false);
   if (v === 'chat' && S.view !== 'chat') S.chat.with = null;
   if (v !== 'chat') document.body.classList.remove('chat-conv');
@@ -5366,7 +5367,7 @@ function settingsHub(grid, groups = SET_GROUPS, tg = false){
     const navItem = v => { const b = document.querySelector(`#nav [data-v="${v}"]`); if (!b || b.classList.contains('hidden') || b.classList.contains('th-off') || b.classList.contains('ks-del')) return ''; if (window.bbPlace && bbPlace(v) !== 'profile') return '';
       const ic = icoOf(b), t = TITLES[v] || [v, ''];
       return `<button type="button" class="tg-item" data-q="${esc((t[0] + ' ' + t[1]).toLowerCase())}" onclick="go('${v}')"><span class="tg-ic" style="--c:${TGC[v] || '#3b82f6'}">${ic}</span><span class="tg-tx"><b>${esc(t[0])}</b><small>${esc(t[1])}</small></span></button>`; };
-    const setHere = k => !window.bbPlace || bbPlace('set:' + k) === 'profile';
+    const setHere = () => true;   // every settings option is always listed on Profile
     const cards = groups.map(([g, keys]) => { const ks0 = keys.filter(k => found[k]); ks0.forEach(k => used.add(k)); const ks = ks0.filter(setHere);
       const extra = '';   // VCS / Logins / Deploy / Updates / Version now live in the bottom-bar groups
       return (ks.length || extra) ? `<section class="tg-grp"><div class="tg-gl">${esc(g)}</div><div class="tg-card">${extra}${ks.map(tgItem).join('')}</div></section>` : ''; }).join('');
