@@ -2131,6 +2131,12 @@ function makeApp(store, env) {
     if (!r || !FLOW.actions.has(r.action)) return null;
     return Promise.resolve().then(() => FLOW.route(r)).catch(errOut);
   };
+  const AUTO = require('./auto-server')({ warn, withWb: fn => withWb(fn), WA, defTo: () => vwTo() });   // Profile > Automation: fix kharche + website down alert
+  const fastAuto = body => {
+    let r; try { r = JSON.parse(body); } catch (e) { return null; }
+    if (!r || !AUTO.actions.has(r.action)) return null;
+    return Promise.resolve().then(() => AUTO.route(r)).catch(errOut);
+  };
   const STOCK = require('./stock-server')({ warn, withWb: fn => withWb(fn), WA, PUSH });   // Stocks tab: watchlist + WhatsApp up/down alerts (see stock-server.js)
   const fastStock = body => {
     let r; try { r = JSON.parse(body); } catch (e) { return null; }
@@ -2162,7 +2168,7 @@ function makeApp(store, env) {
   };
   const handle0 = body => {
     const tr = live.begin(body), fin = r => { live.end(tr, r); return r; }, crash = e => { live.end(tr, { ok: false, code: 'CRASH', error: e && e.message }, true); throw e; };
-    const fast = live.within(tr, () => fastExp(body) || fastCall(body) || fastLive(body) || fastMail(body) || fastPayShot(body) || fastTg(body) || fastWa(body) || fastYt(body) || fastPush(body) || fastSites(body) || fastFlow(body) || fastTools(body) || fastStock(body) || fastVw(body) || fastMetro(body) || fastBatt(body) || fastRtc(body) || fastTr(body) || fastRingtone(body));
+    const fast = live.within(tr, () => fastExp(body) || fastCall(body) || fastLive(body) || fastMail(body) || fastPayShot(body) || fastTg(body) || fastWa(body) || fastYt(body) || fastPush(body) || fastSites(body) || fastFlow(body) || fastAuto(body) || fastTools(body) || fastStock(body) || fastVw(body) || fastMetro(body) || fastBatt(body) || fastRtc(body) || fastTr(body) || fastRingtone(body));
     if (fast) { live.started(tr); return fast.then(fin, crash); }                         // fast lane: never waits behind sheet saves
     const job = () => live.within(tr, () => { live.started(tr); return run(body); });
     return (chain = chain.then(job, job)).then(fin, crash);

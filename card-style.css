@@ -76,8 +76,8 @@ html body .set-tile:nth-child(8n+7),html body .ga-tile:nth-child(8n+7) .ga-go{--
 html body .set-tile:nth-child(8n+8),html body .ga-tile:nth-child(8n+8) .ga-go{--t:#db2777}
 
 /* Aaj ki attendance card: gehra rang + safed text, saaf dikhne wale buttons */
-html body #view .card.today{background:linear-gradient(135deg,#047857,#065f46);color:#fff;border:0;border-radius:20px;padding:16px}
+html body #view .card.today{background:linear-gradient(135deg,var(--brand),var(--brand-2));color:var(--on-brand,#fff);border:0;border-radius:20px;padding:16px}
 html body #view .card.today>div:first-child{flex:1 1 100%}
-html body #view .card.today .mark-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
-html body #view .card.today .mark{width:100%;min-height:44px;padding:8px 6px;border:0;border-radius:12px;background:#fff;color:#064e3b;font-weight:700;white-space:normal}
+html body #view .card.today .mark-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:8px;width:100%}
+html body #view .card.today .mark{width:100%;min-height:44px;padding:8px 6px;border:0;border-radius:12px;background:#fff;color:#1e293b;font-weight:700;white-space:normal}
 html body #view .card.today .mark.on{background:#fde047;color:#422006;box-shadow:0 0 0 3px #fff}
