@@ -5304,6 +5304,7 @@ function settingsHub(grid, groups = SET_GROUPS, tg = false){
     const left = Object.keys(found).filter(k => !used.has(k) && setHere(k));
     return head + `<div class="set-search tg-search"><span aria-hidden="true">🔍</span><input id="setQ" type="search" class="input" placeholder="Search settings…" autocomplete="off" oninput="setFilter(this.value)"></div>` + cards + movedHtml +
       (S.me && S.me.primary ? `<section class="tg-grp"><div class="tg-gl">Deploy &amp; alerts</div><div class="tg-card">${Object.keys(DEPX).map(k => `<button type="button" class="tg-item" data-q="${esc((DEPX[k][1] + ' ' + DEPX[k][2]).toLowerCase())}" onclick="depOpen('${k}')"><span class="tg-ic" style="--c:#6366f1">${DEPX[k][0]}</span><span class="tg-tx"><b>${esc(DEPX[k][1])}</b><small>${esc(DEPX[k][2])}</small></span></button>`).join('')}</div></section>` : '') +
+      `<section class="tg-grp"><div class="tg-gl">Login</div><div class="tg-card"><button type="button" class="tg-item" data-q="dual login otp mobile" onclick="dualSetup()"><span class="tg-ic" style="--c:#22c55e">📲</span><span class="tg-tx"><b>Dual login</b><small>Mobile number + OTP se login</small></span></button></div></section>` +
       (left.length ? `<section class="tg-grp"><div class="tg-gl">More</div><div class="tg-card">${left.map(tgItem).join('')}</div></section>` : '') + '<div class="empty-state hidden" id="setNone">No setting matches your search</div>';
   };
   const search = `<div class="set-search"><span aria-hidden="true">🔍</span><input id="setQ" type="search" class="input" placeholder="Search settings…" autocomplete="off" oninput="setFilter(this.value)"></div>`;
@@ -8936,3 +8937,41 @@ function liveCard(){
       <button type="button" class="btn ghost sm" id="lvPause">⏸ Pause</button><button type="button" class="btn ghost sm" id="lvClear">🧹 Clear</button><button type="button" class="btn ghost sm" id="lvCopy">📋 Copy report</button></div>
     <div id="lvList" class="lv-list"></div></div>`;
 }
+
+/* ---------- dual login: Profile setting + OTP on the sign-in page ---------- */
+async function dualSetup(){
+  try {
+    const d = await api('dualGet');
+    const w = openModal(`<h3>📲 Dual login</h3><p class="sub">Is number ko login page ke User ID box me daalo, OTP se login hoga. OTP aapke e-mail par aayega.</p>
+      <div class="field"><label>Mobile number (khaali = band)</label><input class="input" id="dlPh" type="tel" value="${esc(d.phone)}"></div>
+      <div class="field"><label>E-mail</label><input class="input" id="dlEm" type="email" value="${esc(d.email)}"></div>
+      <div class="field"><label>Current password</label><input class="input" id="dlPw" type="password" autocomplete="current-password"></div>
+      <div class="foot"><button class="btn" id="dlSave">Save</button></div>`);
+    w.querySelector('#dlSave').onclick = async () => {
+      try { await api('dualSave', { phone:w.querySelector('#dlPh').value.trim(), email:w.querySelector('#dlEm').value.trim(), password:w.querySelector('#dlPw').value }); w.remove(); toast('Dual login save ho gaya'); }
+      catch(e){ toast(e.message, true); }
+    };
+  } catch(e){ handleErr(e); }
+}
+(function(){
+  const lu = $('#lu'), form = $('#loginForm'), main = $('#loginBtn'); if (!lu || !form || !main) return;
+  const box = document.createElement('div'); box.style.marginTop = '10px'; box.className = 'hidden';
+  box.innerHTML = '<input class="input hidden" id="dlOtp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 digit OTP" style="margin-bottom:8px"><button type="button" class="btn soft" id="dlBtn" style="width:100%">📲 OTP se login</button>';
+  main.insertAdjacentElement('afterend', box);
+  const otp = box.querySelector('#dlOtp'), btn = box.querySelector('#dlBtn'); let sentTo = '';
+  lu.addEventListener('input', () => { const v = lu.value.trim(); box.classList.toggle('hidden', !/^(\+?91)?[6-9]\d{9}$/.test(v)); if (v !== sentTo){ sentTo = ''; otp.value = ''; otp.classList.add('hidden'); btn.textContent = '📲 OTP se login'; } });
+  otp.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); btn.click(); } });
+  btn.onclick = async () => {
+    const phone = lu.value.trim(); $('#loginErr').classList.add('hidden'); btn.disabled = true;
+    try {
+      if (!sentTo){
+        await api('dualSend', { phone }); sentTo = phone; otp.classList.remove('hidden'); otp.focus();
+        btn.textContent = 'OTP verify karke login'; toast('Number registered hai to OTP e-mail par bheja gaya');
+      } else {
+        const r = await api('dualVerify', { phone, otp:otp.value.trim(), client:await collectClient(true) });
+        saveToken(r.token, true); await openAppFast(true);
+      }
+    } catch(e){ showLoginErr(e.message); if (e.code === 'OTPEXP'){ sentTo = ''; btn.textContent = '📲 OTP se login'; } }
+    finally { btn.disabled = false; }
+  };
+})();
