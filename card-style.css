@@ -37,7 +37,7 @@ body[data-view="aitab"]{--fa:#8b5cf6}
 body[data-view="themetab"]{--fa:#db2777}
 
 /* Normal cards: upar rang ki patti + halka tint */
-html body #view .card:not(.kpi),html body .pn-card,html body .sc-card{
+html body #view .card:not(.kpi):not(.today),html body .pn-card,html body .sc-card{
   background:linear-gradient(180deg,color-mix(in srgb,var(--fa) 11%,var(--card)),var(--card) 90px);
   border:1px solid color-mix(in srgb,var(--fa) 22%,var(--line));
   border-top:4px solid var(--fa);border-radius:20px;
@@ -65,7 +65,7 @@ html body .ct-tile{background:color-mix(in srgb,var(--fa) 13%,var(--card));borde
 html body .fl-card{background:linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,var(--card)),var(--card) 65%)}
 
 /* Theme settings ke "border" / "flat" option ka dhyan */
-html body:is([data-card="border"],[data-card="flat"]) #view .card:not(.kpi){box-shadow:none}
+html body:is([data-card="border"],[data-card="flat"]) #view .card:not(.kpi):not(.today){box-shadow:none}
 html body .set-tile:nth-child(8n+1),html body .ga-tile:nth-child(8n+1) .ga-go{--t:#6366f1}
 html body .set-tile:nth-child(8n+2),html body .ga-tile:nth-child(8n+2) .ga-go{--t:#059669}
 html body .set-tile:nth-child(8n+3),html body .ga-tile:nth-child(8n+3) .ga-go{--t:#e11d48}
@@ -74,3 +74,10 @@ html body .set-tile:nth-child(8n+5),html body .ga-tile:nth-child(8n+5) .ga-go{--
 html body .set-tile:nth-child(8n+6),html body .ga-tile:nth-child(8n+6) .ga-go{--t:#9333ea}
 html body .set-tile:nth-child(8n+7),html body .ga-tile:nth-child(8n+7) .ga-go{--t:#2563eb}
 html body .set-tile:nth-child(8n+8),html body .ga-tile:nth-child(8n+8) .ga-go{--t:#db2777}
+
+/* Aaj ki attendance card: gehra rang + safed text, saaf dikhne wale buttons */
+html body #view .card.today{background:linear-gradient(135deg,#047857,#065f46);color:#fff;border:0;border-radius:20px;padding:16px}
+html body #view .card.today>div:first-child{flex:1 1 100%}
+html body #view .card.today .mark-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
+html body #view .card.today .mark{width:100%;min-height:44px;padding:8px 6px;border:0;border-radius:12px;background:#fff;color:#064e3b;font-weight:700;white-space:normal}
+html body #view .card.today .mark.on{background:#fde047;color:#422006;box-shadow:0 0 0 3px #fff}
