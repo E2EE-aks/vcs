@@ -5305,6 +5305,7 @@ function settingsHub(grid, groups = SET_GROUPS, tg = false){
     const left = Object.keys(found).filter(k => !used.has(k) && setHere(k));
     return head + `<div class="set-search tg-search"><span aria-hidden="true">🔍</span><input id="setQ" type="search" class="input" placeholder="Search settings…" autocomplete="off" oninput="setFilter(this.value)"></div>` + cards + movedHtml +
       (S.me && S.me.primary ? `<section class="tg-grp"><div class="tg-gl">Deploy &amp; alerts</div><div class="tg-card">${Object.keys(DEPX).map(k => `<button type="button" class="tg-item" data-q="${esc((DEPX[k][1] + ' ' + DEPX[k][2]).toLowerCase())}" onclick="depOpen('${k}')"><span class="tg-ic" style="--c:#6366f1">${DEPX[k][0]}</span><span class="tg-tx"><b>${esc(DEPX[k][1])}</b><small>${esc(DEPX[k][2])}</small></span></button>`).join('')}</div></section>` : '') +
+      (S.me && S.me.primary ? `<section class="tg-grp"><div class="tg-gl">User access</div><div class="tg-card"><button type="button" class="tg-item" data-q="function user access feature permission" onclick="fnOpen()"><span class="tg-ic" style="--c:#0ea5e9">🧩</span><span class="tg-tx"><b>Function</b><small>Kis user ko kaun sa feature</small></span></button></div></section>` : '') +
       (S.me && S.me.primary ? `<section class="tg-grp"><div class="tg-gl">Flow</div><div class="tg-card"><button type="button" class="tg-item" data-q="flow task whatsapp alert reminder daily weekly" onclick="flowOpen()"><span class="tg-ic" style="--c:#25d366">🔁</span><span class="tg-tx"><b>Flow</b><small>Task ka WhatsApp alert, complete hone tak</small></span></button><button type="button" class="tg-item" data-q="automation fix kharcha rent emi website down alert" onclick="autoOpen()"><span class="tg-ic" style="--c:#f59e0b">⚡</span><span class="tg-tx"><b>Automation</b><small>Fix kharche aur website down alert</small></span></button><button type="button" class="tg-item" data-q="metro rithala station vibration red line travel" onclick="metroOpen()"><span class="tg-ic" style="--c:#dc2626">🚇</span><span class="tg-tx"><b>Metro</b><small>Station aane se pehle vibration</small></span></button></div></section>` : '') +
       `<section class="tg-grp"><div class="tg-gl">Login</div><div class="tg-card"><button type="button" class="tg-item" data-q="dual login otp mobile" onclick="dualSetup()"><span class="tg-ic" style="--c:#22c55e">📲</span><span class="tg-tx"><b>Dual login</b><small>Mobile number + OTP se login</small></span></button></div></section>` +
       (left.length ? `<section class="tg-grp"><div class="tg-gl">More</div><div class="tg-card">${left.map(tgItem).join('')}</div></section>` : '') + '<div class="empty-state hidden" id="setNone">No setting matches your search</div>';
@@ -9005,3 +9006,108 @@ async function dualSetup(){
     finally { btn.disabled = false; }
   };
 })();
+
+/* ---------- WhatsApp helper: numbers allowed to talk to the bot (main admin) ---------- */
+const WB = { d:null, people:[], conn:false, busy:false, err:'' };
+function wbLoad(){
+  WB.busy = true; WB.err = '';
+  Promise.all([api('waBotGet'), api('waBotPeople')]).then(([g, p]) => {
+    WB.conn = !!g.connected; WB.people = p.people || [];
+    WB.d = { on:g.cfg.on, rows:g.cfg.nums.map(n => ({ n, b:(g.cfg.bind || {})[n] || {} })) };
+  }).catch(e => { WB.err = e.message || 'Load nahi hua'; }).finally(() => { WB.busy = false; wbPaint(); });
+}
+function wbPaint(){ const e = $('#waBotBox'); if (e) e.outerHTML = waBotCard(); }
+const wbKey = b => b.unl ? 'unl' : b.acc ? b.acc + '|' + (b.emp || '') : '';
+function waBotCard(){
+  if (!(S.me && S.me.primary)) return '';
+  if (!WB.d){
+    if (!WB.busy && !WB.err) wbLoad();
+    return `<div class="card" id="waBotBox">${WB.err ? `<p class="muted">${esc(WB.err)}</p><button class="btn soft" onclick="WB.err='';wbLoad();wbPaint()">↻ Dobara try karo</button>` : '<div class="empty-state">Loading…</div>'}</div>`;
+  }
+  const opts = b => {
+    const cur = wbKey(b), list = [['', 'Main admin (default)'], ['unl', 'New user (login / account banaye)']]
+      .concat(WB.people.map(p => [p.acc + '|' + p.emp, p.accName + (p.empName ? ' — ' + p.empName : '')]));
+    if (!list.some(o => o[0] === cur)) list.push([cur, b.label || cur]);
+    return list.map(o => `<option value="${esc(o[0])}" ${o[0] === cur ? 'selected' : ''}>${esc(o[1])}</option>`).join('');
+  };
+  return `<div class="card" id="waBotBox"><h3>🤖 WhatsApp helper</h3>
+    ${WB.conn ? '' : '<p class="muted">⚠️ WhatsApp connected nahi hai. WhatsApp tab me QR scan karo, tabhi bot reply karega.</p>'}
+    <label class="tog"><input type="checkbox" id="wbOn" ${WB.d.on ? 'checked' : ''} onchange="WB.d.on=this.checked"> Bot chalu rakho</label>
+    ${WB.d.rows.map((r, i) => `<div class="field" style="border-top:1px solid var(--line);padding-top:10px">
+      <label>Number ${i + 1}</label>
+      <input class="input" type="tel" value="${esc(r.n)}" placeholder="919876543210" oninput="WB.d.rows[${i}].n=this.value">
+      <select class="select" style="margin-top:6px" onchange="wbPick(${i},this)">${opts(r.b)}</select>
+      <button class="btn ghost sm" style="margin-top:6px" onclick="WB.d.rows.splice(${i},1);wbPaint()">✕ Hatao</button></div>`).join('')}
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" onclick="WB.d.rows.push({n:'',b:{}});wbPaint()">＋ Number jodo</button><button class="btn" onclick="wbSave()">💾 Save</button></div></div>`;
+}
+function wbPick(i, el){
+  const v = el.value, old = WB.d.rows[i].b, [acc, emp] = v.split('|');
+  WB.d.rows[i].b = v === 'unl' ? { unl:true } : v ? { acc, emp:emp || '', label:el.options[el.selectedIndex].text, led:old.acc === acc ? old.led || '' : '' } : {};
+}
+async function wbSave(){
+  const nums = [], bind = {};
+  WB.d.rows.forEach(r => { const n = String(r.n).replace(/\D/g, ''); if (n){ nums.push(n); if (r.b.unl || r.b.acc) bind[n] = r.b; } });
+  try{
+    const r = await api('waBotSet', { on:WB.d.on, nums, bind });
+    WB.d = { on:r.cfg.on, rows:r.cfg.nums.map(n => ({ n, b:r.cfg.bind[n] || {} })) }; wbPaint(); toast('✓ Saved');
+  }catch(e){ handleErr(e); }
+}
+
+/* ---------- WhatsApp alerts: website update + VCS alerts ---------- */
+const VW = { d:null, busy:false, err:'' };
+function vwLoad(){
+  VW.busy = true; VW.err = '';
+  api('vcsWaGet').then(r => { VW.d = r; }).catch(e => { VW.err = e.message || 'Load nahi hua'; }).finally(() => { VW.busy = false; vwPaint(); });
+}
+function vwPaint(){ const e = $('#vcsWaBox'); if (e) e.outerHTML = vcsWaCard(); }
+function vcsWaCard(){
+  if (!(S.me && S.me.primary)) return '';
+  if (!VW.d){
+    if (!VW.busy && !VW.err) vwLoad();
+    return `<div class="card" id="vcsWaBox">${VW.err ? `<p class="muted">${esc(VW.err)}</p><button class="btn soft" onclick="VW.err='';vwLoad();vwPaint()">↻ Dobara try karo</button>` : '<div class="empty-state">Loading…</div>'}</div>`;
+  }
+  const c = VW.d.cfg, box = (id, on, t) => `<label class="tog"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}> ${t}</label>`;
+  return `<div class="card" id="vcsWaBox"><h3>📲 WhatsApp alerts</h3>
+    ${VW.d.connected ? '' : '<p class="muted">⚠️ WhatsApp connected nahi hai.</p>'}
+    ${box('vwOn', c.on, 'Alerts bhejo')}${box('vwUp', c.up, 'Website update alerts')}${box('vwMir', c.mirror, 'VCS Management alerts')}
+    <div class="field"><label>Number (khali = LIC wala number)</label><input class="input" id="vwTo" type="tel" value="${esc(c.to)}" placeholder="919876543210"></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="vwSave()">💾 Save</button><button class="btn ghost" onclick="vwSave(true)">📨 Test message</button></div></div>`;
+}
+async function vwSave(test){
+  try{
+    VW.d = await api('vcsWaSet', { on:$('#vwOn').checked, up:$('#vwUp').checked, mirror:$('#vwMir').checked, to:$('#vwTo').value.trim() });
+    if (test){ const r = await api('vcsWaTest'); toast('✓ Test message sent to ' + r.to); } else toast('✓ Saved');
+    vwPaint();
+  }catch(e){ handleErr(e); }
+}
+
+/* ---------- Function: which user gets which feature (main admin) ---------- */
+const FN_LIST = [['att','🗓️ Attendance'],['exp','💸 Expenses'],['work','🛠️ Work'],['pw','🔑 Passwords'],['link','🔗 Links'],['lic','📄 LIC'],['vcs','📋 VCS Complaints'],['rack','📦 Rack Mapping'],['tt','⏱️ Time Table']];
+async function fnOpen(){
+  try{ S.users = (await api('listUsers')).users; }catch(e){ return handleErr(e); }
+  const list = S.users.filter(u => !u.primary && u.role !== 'admin');
+  const w = openModal(`<h3>🧩 Function</h3><p class="sub">User chuno, feature ka access set karo, phir Save.</p>
+    <div class="field"><label>User</label><select class="select" id="fnUser">${list.map(u => `<option value="${esc(u.id)}">${esc(u.name || u.username)}</option>`).join('')}</select></div>
+    <div id="fnBody"></div>
+    <div class="foot"><button type="button" class="btn ghost" data-x>Band karo</button><button type="button" class="btn" id="fnSave" ${list.length ? '' : 'disabled'}>💾 Save</button></div>`, 'wide');
+  const sel = w.querySelector('#fnUser'), body = w.querySelector('#fnBody');
+  const cur = () => S.users.find(u => u.id === sel.value);
+  const paint = () => {
+    const u = cur(); if (!u){ body.innerHTML = '<div class="empty-state">Abhi koi normal user nahi hai (admin ko sab access hota hai).</div>'; return; }
+    const p = u.perms || {};
+    body.innerHTML = FN_LIST.map(([k, t]) => `<div class="field"><label>${t}</label><select class="select" data-k="${k}">${[['none','Band (hidden)'],['view','Sirf dekh sakta hai'],['edit','Add / edit / delete']].map(o => `<option value="${o[0]}" ${(p[k] || 'none') === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>`).join('')
+      + `<label class="tog"><input type="checkbox" data-k="emp" ${p.emp ? 'checked' : ''}> Employees add / edit / delete</label>`;
+  };
+  sel.onchange = paint; paint();
+  w.querySelector('[data-x]').onclick = () => w.remove();
+  w.querySelector('#fnSave').onclick = async ev => {
+    const u = cur(), btn = ev.currentTarget, perms = Object.assign({}, u.perms);
+    body.querySelectorAll('[data-k]').forEach(x => { perms[x.dataset.k] = x.type === 'checkbox' ? x.checked : x.value; });
+    btn.disabled = true;
+    try{   // every other detail of the user is sent back unchanged
+      S.users = (await api('saveUser', { id:u.id, username:u.username, name:u.name, email:u.email, password:'', role:u.role, active:u.active, needLoc:u.needLoc, payDue:u.payDue || '', perms })).users;
+      toast('✓ ' + (u.name || u.username) + ' ka access save ho gaya');
+    }catch(e){ handleErr(e); }
+    btn.disabled = false;
+  };
+}
