@@ -104,9 +104,26 @@
     return (!F.date || String(x.date || '').indexOf(F.date) === 0) && (F.min == null || +x.amount > F.min) && (F.max == null || +x.amount < F.max);
   }
 
+  /* pages ke apne search bar chhupe rehte hain; yahi ek bar unhe chalata hai. Modal ke andar wale picker (station, contact) waise hi hain. */
+  var PAGE_Q = '#verQ,input[placeholder="Search note…"],#wq,#pwq,#lnq,#rkq,#licq,#setQ,#mailQ,#chSearch,#hiQ,#trQ,#lvQ,#catQ,#gaQ,#scQ,#tgSearch,input[placeholder="Search in this table…"],#wkQ,#waSearch,#wsQ';
+  function onScreen(){ return [].filter.call(document.querySelectorAll(PAGE_Q), function(x){ var p = x.parentElement; return p && p.getClientRects().length > 0; }); }
+  function setQ(x, v){
+    x.value = v; x.dispatchEvent(new Event('input', { bubbles: true }));
+    if (x.id === 'mailQ') x.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  }
+  var here = [];
+  var css = document.createElement('style');
+  css.textContent = PAGE_Q + '{display:none!important}'
+    + '#gsPill{width:100%;display:flex!important;align-items:center;gap:10px;padding:13px 16px!important;border:2px solid transparent!important;border-radius:30px!important;background:linear-gradient(var(--card),var(--card)) padding-box,linear-gradient(90deg,#6366f1,#a855f7,#ec4899,#f59e0b) border-box!important;box-shadow:0 8px 22px rgba(124,58,237,.22)!important;font-weight:700}#gsPill svg{color:#7c3aed}'
+    + '#gsOv .gs-head{background:linear-gradient(120deg,#4f46e5,#9333ea,#db2777)!important;color:#fff;padding-left:14px;padding-right:14px}#gsOv #gsQ{background:var(--card)!important;color:var(--ink)!important;border-radius:24px!important;padding:10px 16px!important;border:0!important}#gsOv .gs-x{color:#fff;background:rgba(255,255,255,.22)!important}'
+    + '#gsOv .gs-card{border-radius:16px!important;box-shadow:0 6px 18px rgba(15,23,42,.1);overflow:hidden}'
+    + '.gs-here{display:block;width:100%;margin:8px 0;padding:14px;border:0;border-radius:16px;background:linear-gradient(90deg,#7c3aed,#db2777);color:#fff;font:inherit;font-weight:800;text-align:left}'
+    + '.gs-fl{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(92px + env(safe-area-inset-bottom,0px));z-index:9998;display:flex;gap:8px;max-width:92vw}.gs-fl button{border:0;border-radius:24px;padding:10px 16px;background:linear-gradient(90deg,#4f46e5,#db2777);color:#fff;font:inherit;font-weight:800;box-shadow:0 8px 20px rgba(0,0,0,.25);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}';
+  document.head.appendChild(css);
+
   /* ---------- UI ---------- */
   var pill = document.createElement('button'); pill.type = 'button'; pill.id = 'gsPill'; pill.setAttribute('aria-label', 'Search');
-  pill.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg><span>Search customer, complaint, expense, link…</span>';
+  pill.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg><span>Kuch bhi search karo…</span>';
   top.insertBefore(pill, top.firstChild);
 
   var ov = document.createElement('div'); ov.id = 'gsOv'; ov.className = 'hidden';
@@ -130,11 +147,12 @@
   }
   function run(){
     var q = inp.value, t = parse(q), amt = F.min != null || F.max != null, filtered = amt || !!F.date;
+    var page = q.trim() && here.length ? '<button type="button" class="gs-here" data-here>🔎 Isi page me “' + esc(q.trim()) + '” dhundo</button>' : '';
     if (!t.length && !filtered){ results = []; var rc = recents();
       body.innerHTML = '<div class="gs-hint">Type a name, complaint, task, expense, link or a chat name.<br><small>Filter: aaj · is mahine · 500 se upar</small><br><small>Passwords: only the website title is searched — never the password.</small></div>' +
         (rc.length ? '<div class="gs-h">Recent</div><div class="gs-rec">' + rc.map(function(r){ return '<button type="button" data-rc="' + esc(r) + '">🕘 ' + esc(r) + '</button>'; }).join('') + '</div>' : '');
       return; }
-    if (!haveData()){ body.innerHTML = '<div class="gs-hint">Data is still loading…</div>'; return; }
+    if (!haveData()){ body.innerHTML = page + '<div class="gs-hint">Data is still loading…</div>'; return; }
     results = []; var h = '', total = 0;
     TYPES.forEach(function(ty){
       if (ty.gate && !navOk(ty.gate)) return;
@@ -152,26 +170,27 @@
       if (!all && list.length > LIMIT) h += '<button type="button" class="gs-more" data-more="' + ty.k + '">Show all ' + list.length + '</button>';
       h += '</div>';
     });
-    body.innerHTML = h || '<div class="gs-hint">Nothing found for “' + esc(q.trim()) + '”.</div>';
+    body.innerHTML = page + (h || '<div class="gs-hint">Nothing found for “' + esc(q.trim()) + '”.</div>');
   }
   var tm = 0; inp.addEventListener('input', function(){ clearTimeout(tm); expanded = {}; tm = setTimeout(run, 90); });
 
   var isOpen = false;
   function openSearch(){
-    if (isOpen) return; isOpen = true; ov.classList.remove('hidden'); document.body.classList.add('gs-open');
+    if (isOpen) return; isOpen = true; here = onScreen(); ov.classList.remove('hidden'); document.body.classList.add('gs-open');
     inp.value = ''; expanded = {}; run(); setTimeout(function(){ try { inp.focus(); } catch (e) {} }, 30);
   }
   function closeSearch(){ if (!isOpen) return; isOpen = false; ov.classList.add('hidden'); document.body.classList.remove('gs-open'); try { inp.blur(); } catch (e) {} }
   pill.addEventListener('click', openSearch);
   ov.addEventListener('click', function(e){
     var t = e.target;
+    if (t.closest('[data-here]')){ var v = inp.value.trim(), list = here; saveRecent(v); closeSearch(); list.forEach(function(x){ if (x.isConnected) setQ(x, v); }); return; }
     if (t.closest('.gs-x')){ closeSearch(); return; }
     var m = t.closest('[data-more]'); if (m){ expanded[m.dataset.more] = 1; run(); return; }
     var rc = t.closest('[data-rc]'); if (rc){ inp.value = rc.dataset.rc; run(); inp.focus(); return; }
     var r = t.closest('[data-i]'); if (r){ pick(results[+r.dataset.i]); }
   });
   function pick(r){ if (!r) return; saveRecent(inp.value); closeSearch(); setTimeout(function(){ try { r.open(); } catch (e) { try { toast('Could not open this item', true); } catch (x) {} } }, 30); }
-  inp.addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); pick(results[0]); } else if (e.key === 'Escape') closeSearch(); });
+  inp.addEventListener('keydown', function(e){ if (e.key === 'Enter'){ e.preventDefault(); var hb = body.querySelector('[data-here]'); if (!results.length && hb) hb.click(); else pick(results[0]); } else if (e.key === 'Escape') closeSearch(); });
 
   /* phone Back button / edge swipe closes the search first */
   var prev = window.bbCloseTop;
@@ -181,4 +200,19 @@
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !$('#app').classList.contains('hidden')){ e.preventDefault(); openSearch(); }
   });
   window.gsOpen = openSearch;
+
+  /* lagi hui filter hatane ka button, aur jahan upar wala bar na dikhe wahan 🔍 button */
+  var fl = document.createElement('div'); fl.className = 'gs-fl'; document.body.appendChild(fl);
+  var shown = '';
+  setInterval(function(){
+    if (document.hidden) return;
+    var list = isOpen ? [] : onScreen(), on = list.filter(function(x){ return x.value; })[0], seen = false;
+    if (list.length){ var r = pill.getBoundingClientRect(); seen = r.width > 0 && pill.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }
+    var h = (on ? '<button type="button" data-clear>✕ ' + esc(on.value) + '</button>' : '') + (list.length && !seen ? '<button type="button" data-find>🔍 Search</button>' : '');
+    if (h !== shown) fl.innerHTML = shown = h;
+  }, 600);
+  fl.addEventListener('click', function(e){
+    if (e.target.closest('[data-clear]')) onScreen().forEach(function(x){ if (x.value) setQ(x, ''); });
+    else if (e.target.closest('[data-find]')) openSearch();
+  });
 })();
