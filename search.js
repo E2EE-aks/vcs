@@ -83,9 +83,25 @@
     } }
   ];
 
-  TYPES.push({ k: 'set', lb: 'Settings', ic: '⚙️', gate: 'profile', find: function(t){
-    return Object.keys(SET_DEF).filter(function(k){ return hit(SET_DEF[k][1] + ' ' + SET_DEF[k][2], t); }).map(function(k){
-      return { title: SET_DEF[k][1], sub: SET_DEF[k][2], open: function(){ go('profile'); setOpen(k); } }; });
+  /* Profile tab: jo bhi option wahan dikhta hai, wahi yahan bhi milta hai (naya option judne par apne aap).
+     Setting ke andar likhe shabd bhi dhoonde jaate hain. */
+  var prof = null;
+  function profItems(){
+    if (prof) return prof;
+    var keep = S.setSec, d = document.createElement('template');
+    try { S.setSec = null; d.innerHTML = vProfile(); } finally { S.setSec = keep; }
+    var inside = {}; [].forEach.call(d.content.querySelectorAll('.set-detail > [data-sec]'), function(c){ inside[c.dataset.sec] = c.textContent.replace(/\s+/g, ' '); });
+    return prof = [].map.call(d.content.querySelectorAll('.tg-item'), function(x){
+      var code = x.getAttribute('onclick') || '', m = /setOpen\('(\w+)'\)/.exec(code), t = x.querySelector('b'), sm = x.querySelector('small');
+      return { title: t ? t.textContent : x.textContent.trim(), sub: sm ? sm.textContent : '', code: code, extra: (x.dataset.q || '') + ' ' + (m && inside[m[1]] || '') };
+    });
+  }
+  TYPES.push({ k: 'set', lb: 'Profile', ic: '⚙️', find: function(t){
+    return profItems().filter(function(p){ return hit(p.title + ' ' + p.sub + ' ' + p.extra, t); }).map(function(p){
+      return { title: p.title, sub: p.sub, open: function(){
+        S.setSec = null; go('profile');
+        setTimeout(function(){ var el = [].filter.call(document.querySelectorAll('.tg-item'), function(x){ return x.getAttribute('onclick') === p.code; })[0]; if (el) el.click(); }, 60);
+      } }; });
   } });
 
   /* date / amount words: "aaj", "is mahine", "pichle mahine", "500 se upar", ">500", "500 se kam", "<500" */
@@ -176,7 +192,7 @@
 
   var isOpen = false;
   function openSearch(){
-    if (isOpen) return; isOpen = true; here = onScreen(); ov.classList.remove('hidden'); document.body.classList.add('gs-open');
+    if (isOpen) return; isOpen = true; here = onScreen(); prof = null; ov.classList.remove('hidden'); document.body.classList.add('gs-open');
     inp.value = ''; expanded = {}; run(); setTimeout(function(){ try { inp.focus(); } catch (e) {} }, 30);
   }
   function closeSearch(){ if (!isOpen) return; isOpen = false; ov.classList.add('hidden'); document.body.classList.remove('gs-open'); try { inp.blur(); } catch (e) {} }
