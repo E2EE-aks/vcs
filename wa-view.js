@@ -305,7 +305,7 @@
     return '<div class="wa-app' + (G.open ? ' open' : '') + '" id="waApp"><div class="wa-side">' +
       '<div class="wa-top"><button class="wa-circ" title="Menu" onclick="waMenu(event)">•••</button><button class="wa-circ plus" title="New chat" onclick="waNewToggle()">＋</button></div><h1 class="wa-big" id="waBig">Chats</h1>' +
       '<div class="wa-menu hidden" id="waMenu"><div class="wa-mrow"><span class="wa-av sm" id="waMeAv"></span><div class="wa-mid"><b id="waMeNm"></b><small id="waMeNo"></small></div></div>' +
-      '<button onclick="waMenuGo(\'new\')">💬 New chat</button><button onclick="waMenuGo(\'grp\')">👥 New group</button><button onclick="waMenuGo(\'sdl\')">⬇️ Status download</button><button onclick="waMenuGo(\'dlc\')">⬇️ Download contacts</button><button onclick="waMenuGo(\'sync\')">↻ Sync contacts</button><button onclick="waMenuGo(\'refresh\')">⟳ Refresh chats</button><button onclick="waMenuGo(\'relink\')">🔗 Re-link (sync old chats)</button><button onclick="waMenuGo(\'web\')">🌐 Open WhatsApp Web (new tab)</button><button onclick="waMenuGo(\'tstatus\')">📡 Services status</button><button onclick="waMenuGo(\'tapk\')">📱 Generate APK</button><button onclick="waMenuGo(\'twork\')">🛠️ Work record</button><button class="bad" onclick="waMenuGo(\'out\')">⏻ Disconnect</button></div>' +
+      '<button onclick="waMenuGo(\'auto\')">⏰ Auto sender</button><button onclick="waMenuGo(\'bulk\')">📣 Bulk message</button><button onclick="waMenuGo(\'new\')">💬 New chat</button><button onclick="waMenuGo(\'grp\')">👥 New group</button><button onclick="waMenuGo(\'sdl\')">⬇️ Status download</button><button onclick="waMenuGo(\'dlc\')">⬇️ Download contacts</button><button onclick="waMenuGo(\'sync\')">↻ Sync contacts</button><button onclick="waMenuGo(\'refresh\')">⟳ Refresh chats</button><button onclick="waMenuGo(\'relink\')">🔗 Re-link (sync old chats)</button><button onclick="waMenuGo(\'web\')">🌐 Open WhatsApp Web (new tab)</button><button onclick="waMenuGo(\'tstatus\')">📡 Services status</button><button onclick="waMenuGo(\'tapk\')">📱 Generate APK</button><button onclick="waMenuGo(\'twork\')">🛠️ Work record</button><button class="bad" onclick="waMenuGo(\'out\')">⏻ Disconnect</button></div>' +
       '<div class="wa-blueall" id="waBlueAll"></div>' +
       '<div id="waNewBox"></div><div class="wa-srch"><input class="input" id="waSearch" placeholder="🔍  Search or start a new chat" oninput="waFilter(this.value)"></div>' +
       '<div class="wa-chips" id="waChips"></div><div class="wa-list" id="waList"></div><div class="wa-tabs" id="waTabs"></div></div><div class="wa-main" id="waMain"></div></div>';
@@ -335,7 +335,7 @@
     if (f === 'comm') return '<div class="wa-empty"><div style="font-size:52px">👥</div><b style="font-size:18px">Communities</b><div>Your groups are in the Chats tab (use the Groups filter).</div></div>';
     var me = G.me || {}, st = G.st || {}, nm = me.name || st.name || 'WhatsApp', no = me.number || st.number || '';
     return '<div class="wa-you">' + avatar({ name:nm, av:me.av || '' }) + '<b style="font-size:20px">' + esc(nm) + '</b><small style="opacity:.7">' + esc(no) + '</small></div>' +
-      '<div class="wa-ys"><button onclick="waMenuGo(\'new\')">💬 New chat</button><button onclick="waMenuGo(\'grp\')">👥 New group</button><button onclick="waMenuGo(\'sdl\')">⬇️ Status download</button><button onclick="waMenuGo(\'sync\')">↻ Sync contacts</button><button onclick="waMenuGo(\'refresh\')">⟳ Refresh chats</button><button onclick="waMenuGo(\'relink\')">🔗 Re-link (sync old chats)</button><button onclick="waMenuGo(\'web\')">🌐 Open WhatsApp Web (new tab)</button><button onclick="waMenuGo(\'tstatus\')">📡 Services status</button><button onclick="waMenuGo(\'tapk\')">📱 Generate APK</button><button onclick="waMenuGo(\'twork\')">🛠️ Work record</button><button class="bad" onclick="waMenuGo(\'out\')">⏻ Disconnect</button></div>';
+      '<div class="wa-ys"><button onclick="waMenuGo(\'auto\')">⏰ Auto sender</button><button onclick="waMenuGo(\'bulk\')">📣 Bulk message</button><button onclick="waMenuGo(\'new\')">💬 New chat</button><button onclick="waMenuGo(\'grp\')">👥 New group</button><button onclick="waMenuGo(\'sdl\')">⬇️ Status download</button><button onclick="waMenuGo(\'sync\')">↻ Sync contacts</button><button onclick="waMenuGo(\'refresh\')">⟳ Refresh chats</button><button onclick="waMenuGo(\'relink\')">🔗 Re-link (sync old chats)</button><button onclick="waMenuGo(\'web\')">🌐 Open WhatsApp Web (new tab)</button><button onclick="waMenuGo(\'tstatus\')">📡 Services status</button><button onclick="waMenuGo(\'tapk\')">📱 Generate APK</button><button onclick="waMenuGo(\'twork\')">🛠️ Work record</button><button class="bad" onclick="waMenuGo(\'out\')">⏻ Disconnect</button></div>';
   }
   window.waTab = function(tb){
     G.f = (tb === 'all' && (G.f === 'unread' || G.f === 'groups')) ? G.f : tb;
@@ -605,7 +605,7 @@
   };
   window.waMenuGo = function(k){ var m = $('#waMenu'); if (m) m.classList.add('hidden');
     if (k === 'new'){ if (!G.newOpen) waNewToggle(); } else if (k === 'grp'){ G.newOpen = true; G.grp = { on:true, sel:{} }; paintSide(true); paintContacts(); }
-    else if (k === 'sdl') waTab('status'); else if (k === 'dlc') waDlContacts(); else if (k === 'sync') waSyncC(); else if (k === 'refresh') waRefresh(); else if (k === 'relink') waRelink(); else if (k === 'out') waLogout(); else if (k === 'web') window.open('https://web.whatsapp.com/', '_blank', 'noopener');
+    else if (k === 'sdl') waTab('status'); else if (k === 'dlc') waDlContacts(); else if (k === 'sync') waSyncC(); else if (k === 'refresh') waRefresh(); else if (k === 'relink') waRelink(); else if (k === 'auto') waAutoOpen(); else if (k === 'bulk') waBulkOpen(); else if (k === 'out') waLogout(); else if (k === 'web') window.open('https://web.whatsapp.com/', '_blank', 'noopener');
     else if (k === 'tstatus' || k === 'tapk' || k === 'twork') waTools(k === 'tstatus' ? 'status' : k === 'tapk' ? 'apk' : 'work'); };
   window.waCFilter = function(v){ G.cq = String(v || ''); paintContacts(); };
   window.waChip = function(f){ G.f = f; G.sigL = ''; paintSide(true); if (f === 'status') loadStat(); };
@@ -724,4 +724,82 @@
     tn.forEach(function(n){ n.nodeValue = n.nodeValue.replace('⬇️', '🟢').replace('Updates', 'WhatsApp'); });
     anchor.after(b);
   })();
+})();
+
+/* ---------- Auto sender + Bulk ---------- */
+(function(){
+  var slots = function(){ return S.me && S.me.primary ? [1, 2, 3] : [1]; };
+  var F = { slot:1 };
+  function fromHtml(){
+    return '<div class="field"><label>Kis number se</label><select class="select" id="wxSlot">' + slots().map(function(n){ return '<option value="' + n + '"' + (n === F.slot ? ' selected' : '') + '>Sender ' + n + '</option>'; }).join('') + '</select><div id="wxLink" class="muted">Check ho raha hai…</div></div>';
+  }
+  async function link(w, then){
+    var box = w.querySelector('#wxLink'), slot = F.slot;
+    try{
+      var r = await api('waStatus', { slot:slot });
+      if (!w.isConnected || slot !== F.slot) return;
+      if (r.connected){ box.innerHTML = '✅ ' + esc(r.number || 'Connected'); if (then) then(); return; }
+      if (r.pairCode){ box.innerHTML = 'Code: <b>' + esc(r.pairCode) + '</b><br>Us phone me Linked devices → Link with phone number me daalo.'; }
+      else if (!box.querySelector('input')){
+        box.innerHTML = 'Ye sender link nahi hai.<input class="input" type="tel" placeholder="919876543210"><button type="button" class="btn soft sm">Link karo</button>';
+        box.querySelector('button').onclick = async function(){
+          try{ var p = await api('waPair', { slot:slot, phone:box.querySelector('input').value }); if (p.error) toast(p.error, true); box.innerHTML = ''; link(w, then); }catch(e){ handleErr(e); }
+        };
+        return;
+      }
+      setTimeout(function(){ if (w.isConnected && slot === F.slot) link(w, then); }, 4000);
+    }catch(e){ box.textContent = e.message; }
+  }
+  function slotBind(w, then){ w.querySelector('#wxSlot').onchange = function(){ F.slot = Number(this.value); w.querySelector('#wxLink').innerHTML = ''; if (then) then(true); link(w, then); }; link(w, then); }
+
+  window.waAutoOpen = function(){
+    var w = openModal('<h3>⏰ Auto sender</h3>' + fromHtml() +
+      '<div class="field"><label>Kis number pe</label><input class="input" id="wxTo" type="tel" placeholder="919876543210"></div>' +
+      '<div class="field"><label>Message</label><textarea class="input" id="wxText" rows="3" maxlength="1000"></textarea></div>' +
+      '<div class="field"><label>Timer</label><select class="select" id="wxEvery"><option value="10">Har 10 minute</option><option value="30">Har 30 minute</option><option value="60">Har 1 ghante</option><option value="day">Roz ek time par</option></select><input class="input" type="time" id="wxAt" value="09:00"></div>' +
+      '<button type="button" class="btn" id="wxSend">Send (timer chalu)</button><div id="wxList"></div><div class="foot"><button type="button" class="btn ghost" data-x>Band karo</button></div>', 'wide');
+    var q = function(s){ return w.querySelector(s); };
+    var paint = function(r){
+      q('#wxList').innerHTML = r.jobs.map(function(j){ return '<div class="field"><b>' + esc(j.to.split('@')[0]) + '</b> · ' + (j.at ? 'roz ' + esc(j.at) : 'har ' + j.every + ' min') + '<div class="muted">' + esc(j.text.slice(0, 80)) + (j.err ? '<br>⚠️ ' + esc(j.err) : '') + '</div><button type="button" class="btn ghost sm" data-id="' + esc(j.id) + '">⏹ Stop / hatao</button></div>'; }).join('');
+      w.querySelectorAll('[data-id]').forEach(function(b){ b.onclick = async function(){ try{ paint(await api('waAutoDel', { id:b.dataset.id })); }catch(e){ handleErr(e); } }; });
+    };
+    q('#wxSend').onclick = async function(){
+      var day = q('#wxEvery').value === 'day';
+      try{ paint(await api('waAutoSave', { slot:F.slot, to:q('#wxTo').value, text:q('#wxText').value, every:day ? 0 : q('#wxEvery').value, at:day ? q('#wxAt').value : '' })); toast('✓ Timer chalu'); }catch(e){ handleErr(e); }
+    };
+    q('[data-x]').onclick = function(){ w.remove(); };
+    slotBind(w);
+    api('waAutoGet').then(paint).catch(handleErr);
+  };
+
+  window.waBulkOpen = function(){
+    var w = openModal('<h3>📣 Bulk message</h3>' + fromHtml() +
+      '<div class="field"><label>Contacts (<span id="wxN">0</span>/50)</label><input class="input" id="wxQ" placeholder="Search"><div id="wxC" style="max-height:30vh;overflow:auto"></div></div>' +
+      '<div class="field"><label>Message</label><textarea class="input" id="wxText" rows="3" maxlength="1000"></textarea></div>' +
+      '<p class="muted">Har message ke beech 20–45 second. Sirf unhe bhejo jo aapko jaante hain; delay se bhi ban na hone ki guarantee nahi.</p><div id="wxProg"></div>' +
+      '<div class="foot"><button type="button" class="btn ghost" data-x>Band karo</button><button type="button" class="btn ghost" id="wxStop">Stop</button><button type="button" class="btn" id="wxSend">Send</button></div>', 'wide');
+    var q = function(s){ return w.querySelector(s); }, items = [], sel = new Set();
+    var list = function(){
+      var f = q('#wxQ').value.toLowerCase();
+      q('#wxC').innerHTML = items.filter(function(c){ return (c.name + c.number).toLowerCase().indexOf(f) >= 0; }).slice(0, 200).map(function(c){ return '<label class="tog"><input type="checkbox" value="' + esc(c.id) + '"' + (sel.has(c.id) ? ' checked' : '') + '> ' + esc(c.name || c.number) + ' <small class="muted">' + esc(c.number) + '</small></label>'; }).join('') || '<p class="muted">Koi contact nahi</p>';
+    };
+    q('#wxQ').oninput = list;
+    q('#wxC').onchange = function(e){ var x = e.target; if (x.checked && sel.size >= 50){ x.checked = false; return toast('Ek baar me 50 tak', true); } x.checked ? sel.add(x.value) : sel.delete(x.value); q('#wxN').textContent = sel.size; };
+    var load = async function(changed){
+      if (changed){ items = []; sel.clear(); q('#wxN').textContent = 0; return list(); }
+      try{ items = (await api('waContacts', { slot:F.slot })).items; list(); }catch(e){ handleErr(e); }
+    };
+    var paint = function(r){
+      var b = r.bulk; q('#wxProg').innerHTML = b ? '<b>' + b.sent + '/' + b.total + ' bheje</b>' + (b.failed ? ' · ' + b.failed + ' fail: ' + esc(b.error) : '') + (b.running ? ' · chal raha hai…' : ' · khatam') : '';
+      clearTimeout(w._t); if (b && b.running) w._t = setTimeout(function(){ if (w.isConnected) api('waAutoGet').then(paint).catch(function(){}); }, 5000);
+    };
+    q('#wxSend').onclick = async function(){
+      if (!await confirmBox('Bhejein?', sel.size + ' logon ko message jayega.', 'Send')) return;
+      try{ paint(await api('waBulkStart', { slot:F.slot, to:Array.from(sel), text:q('#wxText').value })); }catch(e){ handleErr(e); }
+    };
+    q('#wxStop').onclick = async function(){ try{ paint(await api('waBulkStop')); }catch(e){ handleErr(e); } };
+    q('[data-x]').onclick = function(){ w.remove(); };
+    slotBind(w, load);
+    api('waAutoGet').then(paint).catch(handleErr);
+  };
 })();

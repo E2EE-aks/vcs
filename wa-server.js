@@ -21,7 +21,7 @@ module.exports = function makeWhatsApp(o) {
   const deployFiles = o.deploy;                              // (files, message) -> commit on GitHub (set by server.js); Render then deploys the website
   const DIR = path.resolve(env.WA_DIR || path.join(__dirname, 'wa-sessions'));
   const CC = String(env.WA_DEFAULT_CC || '91').replace(/\D/g, '') || '91';
-  const ACTIONS = new Set(['waStatus', 'waStart', 'waPair', 'waLogout', 'waChats', 'waHistory', 'waSend', 'waContacts', 'waMore', 'waGroup', 'waSyncContacts', 'waStatuses', 'waBlue', 'waBlueAll', 'licWaGet', 'licWaSet', 'licWaTest', 'waForward', 'waBotGet', 'waBotSet', 'waBotPeople', 'aiTokenSave']);
+  const ACTIONS = new Set(['waStatus', 'waStart', 'waPair', 'waLogout', 'waChats', 'waHistory', 'waSend', 'waContacts', 'waMore', 'waGroup', 'waSyncContacts', 'waStatuses', 'waBlue', 'waBlueAll', 'licWaGet', 'licWaSet', 'licWaTest', 'waForward', 'waBotGet', 'waBotSet', 'waBotPeople', 'aiTokenSave', 'waAutoGet', 'waAutoSave', 'waAutoDel', 'waBulkStart', 'waBulkStop']);
   const MAX = 30 * 1048576;                                   // biggest file we send or open
   const fail = (m, c) => globalThis.fail_(m, c || 'WA');
   const authUid = t => { const u = globalThis.checkToken_(t); if (!u) globalThis.fail_('Session expired. Please log in again.', 'AUTH'); return u; };
@@ -2293,9 +2293,76 @@ module.exports = function makeWhatsApp(o) {
   };
   const msgView = (uid, jid, m) => { const x = Object.assign({}, m); delete x.key; delete x.sec; if (m.media) x.url = link(uid, jid, m.id, 'm'); return x; };
 
+  /* ---------- Auto sender + Bulk ---------- */
+  const DAY_MAX = 100, BULK_MAX = 50, bulks = new Map();
+  let autoC = null, autoBusy = false;
+  const sid = (owner, slot) => owner === 'ADMIN' && (slot === 2 || slot === 3) ? 'ADMIN_s' + slot : owner;
+  const istDay = () => new Date(Date.now() + 19800e3).toISOString().slice(0, 10);
+  async function autoCfg() {
+    if (!autoC) { let c = {}; await withWb(() => { c = JSON.parse(PROPS().getProperty('WA_AUTO') || '{}'); }); autoC = autoC || { jobs: c.jobs || [], day: c.day || '', n: c.n || {} }; }
+    if (autoC.day !== istDay()) { autoC.day = istDay(); autoC.n = {}; }
+    return autoC;
+  }
+  const autoPut = () => withWb(() => PROPS().setProperty('WA_AUTO', JSON.stringify(autoC)));
+  const nextAt = j => {
+    if (!j.at) return Date.now() + j.every * 60000;
+    const [h, m] = j.at.split(':').map(Number), t = Date.parse(istDay() + 'T00:00:00Z') + (h * 60 + m) * 60000 - 19800e3;
+    return t > Date.now() + 1000 ? t : t + 86400e3;
+  };
+  async function limited(from, to, text) {                 // every auto / bulk message goes through the daily limit
+    const c = await autoCfg();
+    if ((c.n[from] || 0) >= DAY_MAX) fail('Aaj ki limit (' + DAY_MAX + ' message) poori ho gayi.');
+    c.n[from] = (c.n[from] || 0) + 1;
+    await sendText(from, to, text);
+  }
+  async function autoRoute(a, owner, req) {
+    const c = await autoCfg(), from = sid(owner, Number(req.slot) || 1), text = String(req.text || '').trim().slice(0, 1000);
+    if (a === 'waAutoSave') {
+      const at = /^([01]\d|2[0-3]):[0-5]\d$/.test(req.at || '') ? req.at : '', every = Math.max(10, Number(req.every) || 10);
+      if (!text) fail('Message likho.');
+      if (c.jobs.filter(j => j.owner === owner).length >= 10) fail('Zyada se zyada 10 timer bana sakte ho.');
+      const j = { id: Date.now().toString(36), owner, from, to: toJid(req.to), text, at, every }; j.next = nextAt(j); c.jobs.push(j); await autoPut();
+    }
+    if (a === 'waAutoDel') { c.jobs = c.jobs.filter(j => !(j.owner === owner && j.id === req.id)); await autoPut(); }
+    if (a === 'waBulkStop') { const b = bulks.get(owner); if (b) b.stop = true; }
+    if (a === 'waBulkStart') {
+      const tos = [...new Set([].concat(req.to || []).map(String))].filter(Boolean);
+      if (!text || !tos.length) fail('Contacts chuno aur message likho.');
+      if (tos.length > BULK_MAX) fail('Ek baar me ' + BULK_MAX + ' contacts tak.');
+      if (bulks.get(owner) && bulks.get(owner).running) fail('Pehle wala bulk abhi chal raha hai.');
+      await connected(from);
+      const b = { total: tos.length, sent: 0, failed: 0, running: true, stop: false, error: '' }; bulks.set(owner, b);
+      (async () => {
+        for (let i = 0; i < tos.length && !b.stop; i++) {
+          if (i) await new Promise(r => setTimeout(r, 20000 + Math.random() * 25000));   // 20-45 seconds between two people
+          if (b.stop) break;
+          try { await limited(from, tos[i], text); b.sent++; } catch (e) { b.failed++; b.error = String(e.message || e).slice(0, 150); if (/limit|not connected/i.test(b.error)) break; }
+        }
+        b.running = false; await autoPut();
+      })().catch(e => { b.running = false; warn('WhatsApp bulk', e && e.message); });
+    }
+    return { ok: true, jobs: c.jobs.filter(j => j.owner === owner), bulk: bulks.get(owner) || null, sentToday: c.n[from] || 0, max: DAY_MAX };
+  }
+  setInterval(async () => {
+    if (autoBusy) return; autoBusy = true;
+    try {
+      const c = await autoCfg(), due = c.jobs.filter(j => j.next <= Date.now());
+      for (const j of due) {
+        j.next = nextAt(j); j.err = '';
+        try { await limited(j.from, j.to, j.text); j.last = Date.now(); } catch (e) { j.err = String(e.message || e).slice(0, 150); }
+      }
+      if (due.length) await autoPut();
+    } catch (e) { warn('WhatsApp auto sender', e && e.message); }
+    autoBusy = false;
+  }, 30000).unref();
+
   /* ---------- JSON actions ---------- */
   async function route(req) {
-    const a = req.action, uid = authUid(req.token), s = st(uid);
+    const a = req.action, owner = authUid(req.token);
+    // extra sender numbers (main admin only): slot 2 and 3 are separate WhatsApp logins
+    const slot = owner === 'ADMIN' && ['waStatus', 'waPair', 'waLogout', 'waContacts'].includes(a) ? Number(req.slot) || 1 : 1;
+    const uid = sid(owner, slot), s = st(uid);
+    if (/^wa(Auto|Bulk)/.test(a)) return autoRoute(a, owner, req);
     if (a === 'waStatus') {
       try { L(); } catch (e) { return { ok: true, configured: false, error: e.message }; }
       if (s.status === 'idle' && !s.sock && !hasSaved(uid)) await restore(uid);               // fresh deploy: bring the saved login back
