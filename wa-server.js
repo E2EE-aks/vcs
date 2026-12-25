@@ -2081,7 +2081,7 @@ module.exports = function makeWhatsApp(o) {
         if (!self || (s.botSent && s.botSent.has(wm.key.id))) return;   // other people's chats / our own replies never trigger the bot
         const k1 = kindText(wm.message), t1 = k1 && k1.kind === 'text' ? (k1.text || '') : '';
         if (t1 && s.botTxt && s.botTxt.has(t1)) return;                 // same words as a message the bot itself sent = its own echo
-        if (tsOf(wm.messageTimestamp) < (s.openAt || 0) - 2000) return;   // sent before this connection opened (re-delivered after a restart / deploy) - never answer old ones
+        if (tsOf(wm.messageTimestamp) < (s.openAt || 0) - 2000 && !(/^help$/i.test(t1.trim()) && Date.now() - tsOf(wm.messageTimestamp) < 900000)) return;   // sent before this connection opened (re-delivered after a restart / deploy) - never answer old ones
         if (!(k1 && (k1.kind === 'voice' || (k1.kind === 'text' && t1.length <= 300)))) return;   // only short typed text or a voice note
         if (!botState.has(jid) && !(k1.kind === 'voice' || /^help$/i.test(t1.trim()) || /^voice key\s+\S{20,}$/i.test(t1.trim()))) return;   // no menu open: only the word "help" starts it
       }
@@ -2221,7 +2221,8 @@ module.exports = function makeWhatsApp(o) {
     sock.ev.on('contacts.upsert', cs => { cs.forEach(c => { addContact(s, c); if (isChat(c.id) && (c.name || c.notify)) { const x = chatOf(s, c.id); if (c.name) x.name = c.name; else if (!x.name) x.pn = c.notify; } }); saveSoon(uid, s); });
     sock.ev.on('contacts.update', cs => cs.forEach(c => { addContact(s, c); const x = c.id && s.chats.get(c.id); if (x && (c.name || c.notify)) { if (c.name) x.name = c.name; else if (!x.name) x.pn = c.notify; } }));
     sock.ev.on('groups.update', gs => gs.forEach(g => { const x = g.id && s.chats.get(g.id); if (x && g.subject) x.name = g.subject; }));
-    sock.ev.on('messages.upsert', ev => (ev.messages || []).forEach(wm => { addMsg(uid, s, wm.key && wm.key.remoteJid, wm, ev.type === 'notify'); if (ev.type === 'notify') botIn(uid, s, wm); }));
+    sock.ev.on('messages.upsert', ev => (ev.messages || []).forEach(wm => { addMsg(uid, s, wm.key && wm.key.remoteJid, wm, ev.type === 'notify'); const kt = wm.message && kindText(wm.message), lateHelp = !!kt && /^help$/i.test(String(kt.text || '').trim()) && Date.now() - tsOf(wm.messageTimestamp) < 900000;
+      if (ev.type === 'notify' || lateHelp) botIn(uid, s, wm); }));
     sock.ev.on('call', calls => (calls || []).forEach(cl => {        // incoming / missed WhatsApp calls show up in the chat like on WhatsApp Web
       try {
         const jid = cl.chatId && isChat(cl.chatId) ? cl.chatId : cl.from; if (!isChat(jid)) return;
