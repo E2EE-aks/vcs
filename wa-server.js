@@ -2062,6 +2062,12 @@ module.exports = function makeWhatsApp(o) {
     } catch (e) { warn('Flow reply', e && e.message); }
     return botMain(uid, s, wm);
   }
+  let botMiss = null;
+  async function senderPn(s, wm, jid) {                                // the sender's phone number, also when WhatsApp only gives a @lid id
+    let p = pnOf(s, jid) || [wm.key.senderPn, wm.key.remoteJidAlt].find(x => /@s\.whatsapp\.net$/.test(x || '')) || '';
+    if (!p) { try { const lm = s.sock.signalRepository && s.sock.signalRepository.lidMapping; if (lm && lm.getPNForLID) p = (await lm.getPNForLID(jid)) || ''; } catch (e) {} }
+    return String(p).split('@')[0].split(':')[0];
+  }
   async function botMain(uid, s, wm) {                                       // called for every live message; ignores everything except the allowed numbers
     try {
       if (!wm || !wm.key || !wm.message || !s.sock || s.status !== 'open') return;
@@ -2078,9 +2084,16 @@ module.exports = function makeWhatsApp(o) {
         if (!(k1 && (k1.kind === 'voice' || (k1.kind === 'text' && t1.length <= 300)))) return;   // only short typed text or a voice note
         if (!botState.has(jid) && !(k1.kind === 'voice' || /^help$/i.test(t1.trim()) || /^voice key\s+\S{20,}$/i.test(t1.trim()))) return;   // no menu open: only the word "help" starts it
       }
-      if (Date.now() - tsOf(wm.messageTimestamp) > 120000) return;          // old message (history sync) - never answer those
-      botGet().then(c => {
-        const num = !c.on ? '' : self ? (botMatch(pnOf(s, jid), c.nums) || digits(s.number)) : (c.nums.length ? botMatch(pnOf(s, jid), c.nums) : ''); if (!num) { if (self) return; const k0 = kindText(wm.message); if (k0 && !botDup(wm, k0.kind === 'text' ? (k0.text || '') : '#' + String(wm.key.id || ''))) relayIn(uid, s, wm, jid, c); return; }
+      const kh = kindText(wm.message), isHelp = !!kh && /^help$/i.test(String(kh.text || '').trim());
+    if (Date.now() - tsOf(wm.messageTimestamp) > (isHelp ? 900000 : 120000)) return;   // old message - never answer those ("help" sent while the server was waking still gets the menu)
+      botGet().then(async c => {
+        const pn = self ? pnOf(s, jid) : await senderPn(s, wm, jid);
+        const k9 = kindText(wm.message);
+        if (uid === 'ADMIN' && !self && k9 && /^help$/i.test(String(k9.text || '').trim()) && (!c.on || !botMatch(pn, c.nums))) {   // remember why "help" got no answer, shown on the WhatsApp helper screen
+          botMiss = { num: digits(pn), at: Date.now(), off: !c.on };
+          warn('WhatsApp bot ignored help', !c.on ? 'bot is off' : (botMiss.num ? 'number not in list: ' + botMiss.num : 'sender number unknown'));
+        }
+        const num = !c.on ? '' : self ? (botMatch(pn, c.nums) || digits(s.number)) : (c.nums.length ? botMatch(pn, c.nums) : ''); if (!num) { if (self) return; const k0 = kindText(wm.message); if (k0 && !botDup(wm, k0.kind === 'text' ? (k0.text || '') : '#' + String(wm.key.id || ''))) relayIn(uid, s, wm, jid, c); return; }
         const k = kindText(wm.message), text = k && k.kind === 'text' ? (k.text || '') : '', voice = !!(k && k.kind === 'voice');
         if (botDup(wm, text || (k && k.kind !== 'text' ? '#' + String(wm.key.id || '') : ''))) return;                                   // the same message again -> no second answer
         const prev = botQ.get(jid) || Promise.resolve();                // one message at a time per chat
@@ -2334,7 +2347,7 @@ module.exports = function makeWhatsApp(o) {
       aiPuter = null; aiPuterTok = '';
       return { ok: true };
     }
-    if (a === 'waBotGet') { if (uid !== 'ADMIN') fail('Only the main admin can use this.'); return { ok: true, cfg: await botGet(), connected: !!(s.status === 'open' && s.sock) }; }
+    if (a === 'waBotGet') { if (uid !== 'ADMIN') fail('Only the main admin can use this.'); return { ok: true, cfg: await botGet(), connected: !!(s.status === 'open' && s.sock), miss: botMiss }; }
     if (a === 'waBotPeople') {                                           // who can a number be tied to: every account + its employees
       if (uid !== 'ADMIN') fail('Only the main admin can use this.');
       const people = await withWb(() => {

@@ -9012,7 +9012,7 @@ const WB = { d:null, people:[], conn:false, busy:false, err:'' };
 function wbLoad(){
   WB.busy = true; WB.err = '';
   Promise.all([api('waBotGet'), api('waBotPeople')]).then(([g, p]) => {
-    WB.conn = !!g.connected; WB.people = p.people || [];
+    WB.conn = !!g.connected; wbStatus(); WB.miss = g.miss || null; WB.people = p.people || [];
     WB.d = { on:g.cfg.on, rows:g.cfg.nums.map(n => ({ n, b:(g.cfg.bind || {})[n] || {} })) };
   }).catch(e => { WB.err = e.message || 'Load nahi hua'; }).finally(() => { WB.busy = false; wbPaint(); });
 }
@@ -9031,7 +9031,9 @@ function waBotCard(){
     return list.map(o => `<option value="${esc(o[0])}" ${o[0] === cur ? 'selected' : ''}>${esc(o[1])}</option>`).join('');
   };
   return `<div class="card" id="waBotBox"><h3>🤖 WhatsApp helper</h3>
-    ${WB.conn ? '' : '<p class="muted">⚠️ WhatsApp connected nahi hai. WhatsApp tab me QR scan karo, tabhi bot reply karega.</p>'}
+    ${wbLinkHtml()}
+    ${WB.miss ? `<p class="muted">⚠️ ${esc(new Date(WB.miss.at).toLocaleTimeString('en-IN'))} ko "help" aaya par jawab nahi gaya: ${WB.miss.off ? 'bot band tha.' : WB.miss.num ? 'number <b>' + esc(WB.miss.num) + '</b> list me nahi hai.' : 'bhejne wale ka number pata nahi chala.'}</p>${!WB.miss.off && WB.miss.num ? '<button class="btn soft sm" onclick="wbAddMiss()">＋ Ye number jodo</button>' : ''}` : ''}
+    <button class="btn ghost sm" onclick="WB.d=null;wbLoad();wbPaint()">↻ Refresh</button>
     <label class="tog"><input type="checkbox" id="wbOn" ${WB.d.on ? 'checked' : ''} onchange="WB.d.on=this.checked"> Bot chalu rakho</label>
     ${WB.d.rows.map((r, i) => `<div class="field" style="border-top:1px solid var(--line);padding-top:10px">
       <label>Number ${i + 1}</label>
@@ -9040,6 +9042,38 @@ function waBotCard(){
       <button class="btn ghost sm" style="margin-top:6px" onclick="WB.d.rows.splice(${i},1);wbPaint()">✕ Hatao</button></div>`).join('')}
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ghost" onclick="WB.d.rows.push({n:'',b:{}});wbPaint()">＋ Number jodo</button><button class="btn" onclick="wbSave()">💾 Save</button></div></div>`;
 }
+function wbLinkHtml(){
+  if (WB.conn) return `<p>✅ <b>Bot active hai</b>${WB.botNum ? ' · bot number: <b>' + esc(WB.botNum) + '</b>' : ''}</p><button class="btn ghost sm" onclick="wbUnlink()">Bot number badlo</button>`;
+  return `<div class="field"><label>🤖 Kis number ko bot banana hai? (country code ke saath)</label>
+    <input class="input" type="tel" value="${esc(WB.phone || '')}" placeholder="919876543210" oninput="WB.phone=this.value"></div>
+    <button class="btn" onclick="wbActivate()" ${WB.linking ? 'disabled' : ''}>${WB.linking ? 'Code aa raha hai…' : '⚡ Bot activate karo'}</button>
+    ${WB.code ? `<p style="font-size:calc(26px*var(--fs));font-weight:800;letter-spacing:3px">${esc(WB.code.slice(0, 4) + '-' + WB.code.slice(4))}</p>
+      <p class="muted">Bot wale phone me: WhatsApp → ⋮ → Linked devices → Link a device → <b>Link with phone number instead</b> → ye code daalo.</p>` : '<p class="muted">WhatsApp connected nahi hai.</p>'}`;
+}
+async function wbStatus(){                       // keeps looking until the bot number is linked, while this card is open
+  clearTimeout(WB.timer);
+  try{
+    const r = await api('waStatus'), was = WB.conn, code = WB.code;
+    WB.conn = !!r.connected; WB.botNum = r.number || ''; WB.code = WB.conn ? '' : (r.pairCode || WB.code || '');
+    if (WB.d && (was !== WB.conn || code !== WB.code || WB.conn)) wbPaint();
+  }catch(e){}
+  if (!WB.conn && $('#waBotBox')) WB.timer = setTimeout(wbStatus, 4000);
+}
+async function wbActivate(){
+  const phone = String(WB.phone || '').replace(/\D/g, '');
+  if (phone.length < 11) return toast('Country code ke saath number likho, jaise 919876543210', true);
+  WB.linking = true; WB.code = ''; wbPaint();
+  try{
+    const r = await api('waPair', { phone });
+    WB.code = r.code || ''; if (r.error) toast(r.error, true);
+  }catch(e){ handleErr(e); }
+  WB.linking = false; wbPaint(); wbStatus();
+}
+async function wbUnlink(){
+  if (!await confirmBox('Bot number badlein?', 'Abhi wala WhatsApp disconnect ho jayega. Jab tak naya number link nahi hoga, bot aur WhatsApp alerts band rahenge.', 'Disconnect', true)) return;
+  try{ await api('waLogout'); WB.conn = false; WB.code = ''; WB.botNum = ''; wbPaint(); wbStatus(); }catch(e){ handleErr(e); }
+}
+function wbAddMiss(){ WB.d.rows.push({ n:WB.miss.num, b:{} }); WB.miss = null; wbSave(); }
 function wbPick(i, el){
   const v = el.value, old = WB.d.rows[i].b, [acc, emp] = v.split('|');
   WB.d.rows[i].b = v === 'unl' ? { unl:true } : v ? { acc, emp:emp || '', label:el.options[el.selectedIndex].text, led:old.acc === acc ? old.led || '' : '' } : {};
