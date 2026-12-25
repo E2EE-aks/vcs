@@ -171,6 +171,14 @@
   function watchNative(){
     clearInterval(poll); poll = setInterval(function(){ N.status().then(function(s){ speed(s.running && s.speed >= 0 ? s.speed : null); show(String(s.running ? s.text : 'Band hai').replace(/\n/g, '<br>')); if (!s.running) clearInterval(poll); }); }, 2000);
   }
+  /* phone notification 500 m before every station */
+  async function stationAlert(pl, i, n){
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    var title = '🚇 ' + pl.names[i] + ' in 500 m';
+    var o = { body: (i < n ? '⏭️ Next station: ' + pl.names[i + 1] + '\n📍 ' + (n - i) + ' stop' + (n - i > 1 ? 's' : '') + ' to ' + pl.to : '🎯 This is your destination. Get ready to get off!')
+        + (pl.change[i] ? '\n🔁 Change here to the ' + pl.change[i] + ' Line' : ''), tag: 'metro-stop', renotify: true, vibrate: [200, 100, 200] };
+    try { var reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (reg && reg.showNotification) await reg.showNotification(title, o); else new Notification(title, o); } catch(e){}
+  }
   function web(pl, q){
     var n = q.length - 1, begun = false, prog = 0, hits = 0;
     watch = navigator.geolocation.watchPosition(function(g){
@@ -198,11 +206,12 @@
         if (prog + 1 < n && dist(p, q[prog + 1]) < 150) prog++;
       }
       next = prog + 1;
+      if (next <= n && !rung['s' + next] && dist(p, q[next]) <= 500){ rung['s' + next] = 1; stationAlert(pl, next, n); }
       var end = dist(p, q[n]);
       if (end <= 500 && prog >= n - 2){ if (!rung.end){ rung.end = 1; put('ks_metro_go', {}); window.metroAuto.arrived(); var c = 0, deep = window.metroAuto.native().sleep; buzz(1);
         /* neend mode: 5 minute tak, har baar pehle se lambi vibration, jab tak tap na karo */
-        alarm = setInterval(function(){ if (++c > (deep ? 46 : 16)) return clearInterval(alarm); if (!deep) return buzz(1); var on = Math.min(3000, 500 + c * 150); try { navigator.vibrate([on, 200, on]); } catch(x){} }, deep ? 6500 : 3500); toast('🚇 ' + pl.to + ' aane wala hai!'); } return show('🔔 ' + pl.to + ' aa gaya! ' + Math.round(end) + ' m'); }
-      Object.keys(pl.change).forEach(function(i){ if (!rung[i] && dist(p, q[i]) <= 500){ rung[i] = 1; buzz(); toast('🔁 ' + pl.names[i] + ' aane wala hai: ' + pl.change[i] + ' Line pakdo'); } });
+        alarm = setInterval(function(){ if (++c > (deep ? 46 : 16)) return clearInterval(alarm); if (!deep) return buzz(1); var on = Math.min(3000, 500 + c * 150); try { navigator.vibrate([on, 200, on]); } catch(x){} }, deep ? 6500 : 3500); toast('🚇 Arriving at ' + pl.to + '!'); } return show('🔔 You have reached ' + pl.to + '! ' + Math.round(end) + ' m'); }
+      Object.keys(pl.change).forEach(function(i){ if (!rung[i] && dist(p, q[i]) <= 500){ rung[i] = 1; buzz(); toast('🔁 ' + pl.names[i] + ' is coming up: change to the ' + pl.change[i] + ' Line'); } });
       if (best > 2000) return show('⚠️ Aap chune hue raaste se door ho (' + (best/1000).toFixed(1) + ' km)');
       var m = dist(p, q[next]); for (var j = next; j < n; j++) m += dist(q[j], q[j+1]);
       show('<div style="font-size:28px;font-weight:800">' + (n - next + 1) + ' station baaki</div><div style="font-size:19px">📏 ~' + (m/1000).toFixed(1) + ' km</div><div class="muted">Agla: <b>' + pl.names[next] + '</b></div>');
@@ -211,6 +220,7 @@
   }
   function start(){
     var pl = plan(); if (!pl) return toast('Start aur End station chuno', true);
+    if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
     stop(); var me = run; put('ks_metro_go', { at: Date.now(), on: 1 }); rung = {}; frac = 0; top = 0; show('📡 Stations ki location la rahe hain…');
     load([pl.from, pl.to].concat(Object.keys(pl.change).map(function(i){ return pl.names[i]; }))).then(function(){
       if (me !== run) return;
