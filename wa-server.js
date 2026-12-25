@@ -21,7 +21,7 @@ module.exports = function makeWhatsApp(o) {
   const deployFiles = o.deploy;                              // (files, message) -> commit on GitHub (set by server.js); Render then deploys the website
   const DIR = path.resolve(env.WA_DIR || path.join(__dirname, 'wa-sessions'));
   const CC = String(env.WA_DEFAULT_CC || '91').replace(/\D/g, '') || '91';
-  const ACTIONS = new Set(['waStatus', 'waStart', 'waPair', 'waLogout', 'waChats', 'waHistory', 'waSend', 'waContacts', 'waMore', 'waGroup', 'waSyncContacts', 'waStatuses', 'waBlue', 'waBlueAll', 'licWaGet', 'licWaSet', 'licWaTest', 'waForward', 'waBotGet', 'waBotSet', 'waBotPeople', 'aiTokenSave', 'waAutoGet', 'waAutoSave', 'waAutoDel', 'waBulkStart', 'waBulkStop']);
+  const ACTIONS = new Set(['waStatus', 'waStart', 'waPair', 'waLogout', 'waChats', 'waHistory', 'waSend', 'waContacts', 'waMore', 'waGroup', 'waSyncContacts', 'waStatuses', 'waBlue', 'waBlueAll', 'licWaGet', 'licWaSet', 'licWaTest', 'waForward', 'waBotGet', 'waBotSet', 'waBotPeople', 'aiTokenSave', 'waAutoGet', 'waAutoSave', 'waAutoDel', 'waBulkStart', 'waBulkStop', 'serverRoom']);
   const MAX = 30 * 1048576;                                   // biggest file we send or open
   const fail = (m, c) => globalThis.fail_(m, c || 'WA');
   const authUid = t => { const u = globalThis.checkToken_(t); if (!u) globalThis.fail_('Session expired. Please log in again.', 'AUTH'); return u; };
@@ -2303,6 +2303,26 @@ module.exports = function makeWhatsApp(o) {
     process.on('unhandledRejection', e => console.warn('Ignored background error:', String((e && e.stack) || e).slice(0, 500)));
   }
 
+  /* ---------- Server Room: the files this server is really running, their sizes and who uses whom ---------- */
+  function serverScan() {
+    const fs = require('fs'), path = require('path'), files = [], text = {};
+    const walk = dir => fs.readdirSync(path.join(__dirname, dir), { withFileTypes: true }).forEach(e => {
+      const f = dir ? dir + '/' + e.name : e.name;
+      if (e.name === 'node_modules' || e.name === '.git') return;
+      if (e.isDirectory()) return walk(f);
+      files.push({ f, size: fs.statSync(path.join(__dirname, f)).size });
+      if (/\.(js|gs|html|java)$/.test(f)) text[f] = fs.readFileSync(path.join(__dirname, f), 'utf8');
+    });
+    walk('');
+    const links = [], isServer = f => /server\.js$|\.gs$/.test(f);
+    Object.keys(text).forEach(a => {
+      if (a !== 'index.html' && a !== 'sw.js') files.forEach(b => { const n = b.f; if (n !== a && (text[a].includes("'" + n) || text[a].includes('"' + n) || (/\.js$/.test(n) && text[a].includes("'./" + n.slice(0, -3) + "'")))) links.push([a, n]); });
+      if (isServer(a)) return;
+      new Set([...text[a].matchAll(/\bapi\(\s*'(\w+)'/g)].map(m => m[1])).forEach(act => Object.keys(text).filter(isServer).forEach(b => { if (text[b].includes("'" + act + "'")) links.push([a, b, act]); }));
+    });
+    return { ok: true, files, links };
+  }
+
   /* ---------- Auto sender + Bulk ---------- */
   const DAY_MAX = 100, BULK_MAX = 50, bulks = new Map();
   let autoC = null, autoBusy = false;
@@ -2369,6 +2389,7 @@ module.exports = function makeWhatsApp(o) {
   /* ---------- JSON actions ---------- */
   async function route(req) {
     const a = req.action, owner = authUid(req.token);
+    if (a === 'serverRoom') { if (owner !== 'ADMIN') fail('Only the main admin can open the Server Room.'); return serverScan(); }
     // extra sender numbers (main admin only): slot 2 and 3 are separate WhatsApp logins
     const slot = owner === 'ADMIN' && ['waStatus', 'waPair', 'waLogout', 'waContacts'].includes(a) ? Number(req.slot) || 1 : 1;
     const uid = sid(owner, slot), s = st(uid);
