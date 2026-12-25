@@ -772,10 +772,17 @@ module.exports = function makeWhatsApp(o) {
     for (let i = 0; i < v.length; i++) if (String(v[i][sp[1] - 1]) === String(r.i)) return { found: true, owner: globalThis.ownerOf_(v[i][sp[2] - 1]) };
     return { found: false };
   }
+  /* Every permission question (Approve / Deny, "reply karna hai?") is for the admin only: the alert number (Deploy > WhatsApp alerts) or the linked number's own "Message yourself" chat. */
+  async function isAdminNum(num) {
+    let cfg = {}; try { cfg = JSON.parse(await withWb(() => PROPS().getProperty('VCS_WA_CFG') || '') || '{}'); } catch (e) {}
+    const to = String(cfg.to || '') || (o.alertTo ? await o.alertTo() : '') || (await licCfg()).to, key = x => digits(x).slice(-10), n = key(num);
+    return !!n && (n === key(to) || n === key(st('ADMIN').number));
+  }
   async function aprHandle(jid, low, num, wm, say, cur) {                    // true = this message was an approval answer (handled), false = not ours
     const m = /^([a-z0-9]+)(?:\s+([a-f0-9]{4,10}))?$/.exec(low); if (!m) return false;
     const word = m[1], code = m[2] || '', approve = APR_YES.has(word);
     if (!approve && !APR_NO.has(word)) return false;
+    if (!(await isAdminNum(num))) return false;                          // anyone else's "ok" / "no" is just a normal message: never answered, never decides anything
     const ci = wm && wm.message && (wm.message.extendedTextMessage || {}).contextInfo, qid = ci && ci.stanzaId ? String(ci.stanzaId) : '';
     let ref = null; if (qid) { const a = await aprLoad(), v = String(a.map[qid] || '').split(':'); if (v.length === 2) ref = { k: v[0], id: v[1] }; }
     if (!ref && !code) {                                                // no Reply and no code: works only when no menu chat is open and exactly ONE request is waiting
@@ -785,8 +792,6 @@ module.exports = function makeWhatsApp(o) {
       if (wait.length > 1) { await say('ℹ️ *' + wait.length + ' requests* pending hain, isliye pata nahi kaun si.\n\nJis message ka jawab dena hai use *Reply* karke 1 / 2 bhejo, ya likho:\n' + wait.map(x => '• *ok ' + x.id.slice(0, 6) + '* / *no ' + x.id.slice(0, 6) + '*  — ' + (x.k === 'del' ? 'delete: ' + (x.r.d || '') : 'payment: ' + (x.r.name || x.r.username || '') + ' ₹' + (x.r.price || 0))).join('\n')); return true; }
       ref = { k: wait[0].k, id: wait[0].id };
     }
-    const bd = ((await botGet()).bind || {})[num] || {};
-    if (bd.unl || (bd.acc || 'ADMIN') !== 'ADMIN') { await say('❌ Approve / Deny sirf main admin ke number se ho sakta hai.'); return true; }
     return aprDecide(ref, code, approve, say);
   }
   async function aprDecide(ref, code, approve, say) {              // run Approve / Deny for one request and tell what really happened
@@ -1007,7 +1012,7 @@ module.exports = function makeWhatsApp(o) {
   }
   async function relayHandle(s, jid, low, t, num, wm, say, cur) {       // true = handled here
     const bd = ((await botGet()).bind || {})[num] || {};
-    if ((bd.acc || 'ADMIN') !== 'ADMIN') return false;
+    if ((bd.acc || 'ADMIN') !== 'ADMIN' || !(await isAdminNum(num))) return false;
     if (cur && cur.step === 'relayText') {                               // the text to send
       if (['0', 'cancel', 'stop'].includes(low)) { botState.delete(jid); await say('❎ Reply cancel ho gaya.'); return true; }
       const k = wm && wm.message ? kindText(wm.message) : null;
@@ -1538,7 +1543,7 @@ module.exports = function makeWhatsApp(o) {
       if (acc0 === 'ADMIN' && typeof deployFiles === 'function') opts.push(['vzip', 'VCS ZIP (website update — ZIP file upload)']);
       if (acc0 === 'ADMIN' && typeof deployFiles === 'function') opts.push(['vyml', 'VCS YML (APK build file — .github/workflows update)']);
       if (acc0 === 'ADMIN' && typeof srcZip === 'function') opts.push(['src', 'VCS Source Code (download ZIP)']);
-      if (acc0 === 'ADMIN') opts.push(['req', 'Pending requests (delete / payment) — approve / deny']);
+      if (acc0 === 'ADMIN' && await isAdminNum(num)) opts.push(['req', 'Pending requests (delete / payment) — approve / deny']);
       if (acc0 === 'ADMIN' && globalThis.WA_TOOLS_) opts.push(['tst', 'Status (Server, Sheets, Translation, Drive, WhatsApp, GitHub — kaun chal raha hai)']);
       if (acc0 === 'ADMIN' && globalThis.WA_APK_) opts.push(['apk', 'APK (Android app banao / download karo)']);
       opts.push(['trn', 'Train Tracking (PNR / train number — abhi kahan hai, kitne km baaki)']);
@@ -1828,7 +1833,7 @@ module.exports = function makeWhatsApp(o) {
         } catch (e) { return say('❌ Source code nahi mila: ' + botErr(e)); }
       }
       if (key === 'req') {                                              // admin only: every pending delete / payment request, pick one, then Approve or Deny
-        if (acc !== 'ADMIN') return say('❌ Ye option sirf main admin ke number ke liye hai.');
+        if (acc !== 'ADMIN' || !(await isAdminNum(num))) return say('❌ Ye option sirf main admin ke number ke liye hai.');
         let list; try { list = await withWb(() => aprPending()); } catch (e) { return stop(e, ''); }
         if (!list.length) { botState.delete(jid); return say('✅ Abhi koi pending request nahi hai.\n\n_Dobara kuch karna ho to *help* bhejo._'); }
         const shown = list.slice(0, 20); cur.list = shown.map(x => ({ k: x.k, id: x.id })); cur.step = 'reqPick';
@@ -1866,6 +1871,7 @@ module.exports = function makeWhatsApp(o) {
       }
       return again();
     }
+    if ((cur.step === 'reqPick' || cur.step === 'reqAct') && !(await isAdminNum(num))) { botState.delete(jid); return say('❌ Ye option sirf admin ke liye hai.'); }
     if (cur.step === 'reqPick') {
       const it = /^\d+$/.test(low) ? (cur.list || [])[Number(low) - 1] : null; if (!it) return again();
       let full; try { full = (await withWb(() => aprPending())).find(x => x.k === it.k && x.id === it.id); } catch (e) { return stop(e, ''); }

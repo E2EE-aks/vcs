@@ -173,7 +173,7 @@ var WRITE_ACTIONS = {
   addRack: 1, updateRack: 1, deleteRack: 1, saveRackRows: 1, saveRackCats: 1, saveRackFields: 1, saveRackData: 1, saveRackPresets: 1,
   addEmployee: 1, updateEmployee: 1, deleteEmployee: 1, addStatus: 1, deleteStatus: 1,
   saveUser: 1, deleteUser: 1, kickUser: 1, setAvatar: 1, saveGroup: 1, deleteGroup: 1, setMyPhoto: 1, setPhotoPrivacy: 1, setMyLocation: 1, setMyBirthday: 1, driveDisconnect: 1,
-  setTimetable: 1, addTtCat: 1, updateTtCat: 1, deleteTtCat: 1, chatSend: 1, chatSnapOpen: 1, locUpdate: 1, chatKeyUse: 1, payRequest: 1, paySave: 1, payDecide: 1, archiveList: 1, chatGroupSave: 1, chatGroupLeave: 1, chatGroupDelete: 1, chatDelete: 1, chatEdit: 1, chatReact: 1, setActivityAccess: 1, kwSave: 1, calDisconnect: 1, requestDelete: 1, decideDelete: 1
+  setTimetable: 1, addTtCat: 1, updateTtCat: 1, deleteTtCat: 1, chatSend: 1, chatSnapOpen: 1, locUpdate: 1, chatKeyUse: 1, payRequest: 1, paySave: 1, payDecide: 1, setLicPaid: 1, archiveList: 1, chatGroupSave: 1, chatGroupLeave: 1, chatGroupDelete: 1, chatDelete: 1, chatEdit: 1, chatReact: 1, setActivityAccess: 1, kwSave: 1, calDisconnect: 1, requestDelete: 1, decideDelete: 1
 };
 
 // What each action needs. 'att' / 'exp' / 'work' need EDIT access to that section; 'emp' / 'creds' need that right.
@@ -184,7 +184,7 @@ var NEED = {
   addWork: 'work', updateWork: 'work', deleteWork: 'work',
   addPw: 'pw', updatePw: 'pw', deletePw: 'pw',
   addLink: 'link', updateLink: 'link', deleteLink: 'link',
-  addLic: 'lic', updateLic: 'lic', deleteLic: 'lic', saveLicFields: 'lic', saveLicGroup: 'lic', deleteLicGroup: 'lic', setLicGroup: 'lic',
+  addLic: 'lic', updateLic: 'lic', deleteLic: 'lic', saveLicFields: 'lic', saveLicGroup: 'lic', deleteLicGroup: 'lic', setLicGroup: 'lic', setLicPaid: 'lic',
   addVcs: 'vcs', updateVcs: 'vcs',
   addRack: 'rack', updateRack: 'rack', deleteRack: 'rack', saveRackRows: 'rack', saveRackCats: 'rack', saveRackFields: 'rack', saveRackData: 'rack', saveRackPresets: 'rack',
   addEmployee: 'emp', updateEmployee: 'emp', deleteEmployee: 'emp',
@@ -363,6 +363,7 @@ function route_(req) {
       case 'saveLicGroup':      out = saveLicGroup_(req); break;
       case 'deleteLicGroup':    out = deleteLicGroup_(req); break;
       case 'setLicGroup':       out = setLicGroup_(req); break;
+      case 'setLicPaid':        out = setLicPaid_(req); break;
       case 'addLic':            out = addLic_(req); break;
       case 'updateLic':         out = updateLic_(req); break;
       case 'deleteLic':         out = deleteLic_(req); break;
@@ -955,7 +956,7 @@ var ACTIVITY_LABEL_ = {
   addCategory: 'Added a category', updateCategory: 'Updated a category', deleteCategory: 'Deleted a category',
   addWork: 'Added a work entry', updateWork: 'Updated a work entry', deleteWork: 'Deleted a work entry',
   addPw: 'Added a saved password', updatePw: 'Updated a saved password', deletePw: 'Deleted a saved password',
-  addLink: 'Added a link', updateLink: 'Updated a link', deleteLink: 'Deleted a link', addDevice: 'Added a device', updateDevice: 'Renamed a device', deleteDevice: 'Removed a device', addDevNote: 'Added a device note', updateDevNote: 'Updated a device note', deleteDevNote: 'Deleted a device note', saveLicFields: 'Changed LIC extra fields', saveLicGroup: 'Saved a LIC policy group', deleteLicGroup: 'Deleted a LIC policy group', setLicGroup: 'Moved LIC policies to a group',
+  addLink: 'Added a link', updateLink: 'Updated a link', deleteLink: 'Deleted a link', addDevice: 'Added a device', updateDevice: 'Renamed a device', deleteDevice: 'Removed a device', addDevNote: 'Added a device note', updateDevNote: 'Updated a device note', deleteDevNote: 'Deleted a device note', saveLicFields: 'Changed LIC extra fields', saveLicGroup: 'Saved a LIC policy group', deleteLicGroup: 'Deleted a LIC policy group', setLicGroup: 'Moved LIC policies to a group', setLicPaid: 'Marked an LIC premium paid / unpaid',
   addVcs: 'Logged a VCS complaint', updateVcs: 'Updated a VCS complaint',
   addRack: 'Added a rack item', updateRack: 'Updated a rack item', deleteRack: 'Deleted a rack item',
   saveRackRows: 'Customised rack rows', saveRackCats: 'Changed rack categories', saveRackFields: 'Changed rack fields', saveRackData: 'Saved rack details', saveRackPresets: 'Changed INS packing list',
@@ -3011,10 +3012,24 @@ function readLic_() {
       startDate: LIC_DATE_RE.test(r[3]) ? String(r[3]) : '', endDate: LIC_DATE_RE.test(r[4]) ? String(r[4]) : '',
       freq: LIC_FREQS[freq] ? freq : '', dueDate: LIC_DATE_RE.test(r[8]) ? String(r[8]) : '',
       policyName: String(r[9] || ''), totalAmount: Number(r[10]) || 0, nominee: String(r[11] || ''), phone: String(r[12] || ''), extra: ex, group: gids[String(r[14] || '')] ? String(r[14]) : '', pic: String(r[15] || ''),
-      pp: ppc.map(function (c) { return String(c[ri][0] || ''); }) });
+      pp: ppc.map(function (c) { return String(c[ri][0] || ''); }), paid: licPaidGet_(id) });
   });
   if (dirty) sh.getRange(2, 7, vals.length, 1).setValues(vals.map(function (r) { return [r[6]]; }));
   return out;
+}
+// premium months already paid, per policy: ["2027-01", ...]. Kept outside the sheet columns, so editing a policy never wipes it.
+function licPaidGet_(id) {
+  try { var v = JSON.parse(PropertiesService.getScriptProperties().getProperty('LICPAID_' + id) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+function setLicPaid_(req) {
+  var month = String(req.month || '');
+  if (!/^\d{4}-\d{2}$/.test(month)) fail_('Invalid month.');
+  if (findLicRow_(licSheet_(), req.id) < 0) fail_('Entry not found. Please refresh.');
+  var list = licPaidGet_(req.id).filter(function (m) { return m !== month; });
+  if (req.paid === true || req.paid === 'true') list.push(month);
+  list = list.sort().slice(-240);
+  PropertiesService.getScriptProperties().setProperty('LICPAID_' + String(req.id), JSON.stringify(list));
+  return { ok: true, id: String(req.id), paid: list };
 }
 function validLic_(req) {
   function dt(v) { v = String(v || '').trim(); return LIC_DATE_RE.test(v) ? v : ''; }

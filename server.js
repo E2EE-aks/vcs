@@ -1398,8 +1398,9 @@ function makeApp(store, env) {
   function licDiff_(a, b) { const A = a.split('-').map(Number), B = b.split('-').map(Number); return Math.round((Date.UTC(B[0], B[1] - 1, B[2]) - Date.UTC(A[0], A[1] - 1, A[2])) / 86400000); }
   function licNext_(x, today) {                                          // same rule as the LIC tab: next premium date, today or later
     const anchor = x.dueDate || x.startDate, step = LICW_STEP[x.freq]; if (!anchor || (!step && !x.dueDate)) return '';
+    const paid = x.paid || [], done = d => paid.indexOf(d.slice(0, 7)) >= 0;      // a month marked Paid gets no reminder
     let due = anchor;
-    if (step) { for (let k = 1; due < today && k < 2400; k++) due = licAdd_(anchor, k * step); } else if (due < today) return '';
+    if (step) { for (let k = 1; (due < today || done(due)) && k < 2400; k++) due = licAdd_(anchor, k * step); } else if (due < today || done(due)) return '';
     if (x.endDate && due > x.endDate) return '';
     return due;
   }

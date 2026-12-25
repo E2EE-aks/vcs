@@ -4392,9 +4392,10 @@ function licNextRenewal(x){
   const anchor = x.dueDate || x.startDate, step = LIC_FREQ_MONTHS[x.freq];
   if (!anchor || (!step && !x.dueDate)) return '';
   const today = licToday();
+  const paid = x.paid || [], done = d => paid.includes(d.slice(0, 7));   // a month marked Paid is skipped
   let due = anchor;
-  if (step){ for (let k = 1; due < today && k < 2400; k++) due = licAddMonths(anchor, k * step); }   // from the anchor each time: no day drift
-  else if (due < today) return '';
+  if (step){ for (let k = 1; (due < today || done(due)) && k < 2400; k++) due = licAddMonths(anchor, k * step); }   // from the anchor each time: no day drift
+  else if (due < today || done(due)) return '';
   if (x.endDate && due > x.endDate) return '';     // policy term is already over — nothing left to renew
   return due;
 }
@@ -4405,6 +4406,33 @@ function licRenewInfo(x){
   const days = licDayDiff(licToday(), due);
   const text = days === 0 ? '⚠ Due today' : days === 1 ? 'Due tomorrow' : days <= 30 ? days + ' days left' : licSpan(licToday(), due) + ' left';
   return { text, cls: days <= 7 ? 'bad' : days <= 30 ? 'warn' : 'good', due, days };
+}
+/* this year's premium dates of a policy (plus next year's when it is within a month), for the Paid / Unpaid list */
+function licDues(x){
+  const anchor = x.dueDate || x.startDate, step = LIC_FREQ_MONTHS[x.freq], today = licToday(), year = today.slice(0, 4), out = [];
+  if (!anchor || !step) return out;
+  for (let k = 0; k < 2400; k++){
+    const d = licAddMonths(anchor, k * step);
+    if (!d || (x.endDate && d > x.endDate)) break;
+    if (d.slice(0, 4) < year) continue;
+    if (d.slice(0, 4) > year && out.length && licDayDiff(today, d) > 31) break;
+    out.push(d);
+  }
+  return out;
+}
+function licDuesHtml(x){
+  const dues = licDues(x); if (!dues.length) return '';
+  const paid = x.paid || [], id = esc(x.id);
+  return `<div class="lic-sec">Paid / Unpaid</div>` + dues.map(d => {
+    const m = d.slice(0, 7), on = paid.includes(m);
+    const b = (val, label, color) => `<button type="button" class="btn ghost" style="padding:6px 12px${on === val ? `;background:${color};border-color:${color};color:#fff` : ''}" onclick="licPaidSet('${id}','${m}',${val})">${label}</button>`;
+    return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1">${licDateFmt(d)}</b>${b(true, 'Paid', '#16a34a')}${b(false, 'Unpaid', '#dc2626')}</div>`;
+  }).join('');
+}
+async function licPaidSet(id, month, paid){ if (!can('lic')) return deny();
+  const x = (S.d.lic || []).find(y => y.id === id); if (!x) return;
+  try{ const r = await api('setLicPaid', { id, month, paid }); x.paid = r.paid; render(); toast(paid ? 'Paid — is month ka reminder band' : 'Unpaid — reminder aayega'); }
+  catch(e){ handleErr(e); }
 }
 /* one reminder toast per sign-in when a premium falls due within the next 7 days */
 function licAlert(){
@@ -4512,6 +4540,7 @@ function licListHtml(){
           ${f('Pay per year', licYearly(x) ? `${esc(licYearlyTxt(x))} <span class="lic-sub">${LIC_PER_YEAR[x.freq]} × ${licAmt(x.amount)}</span>` : esc(licYearlyTxt(x)))}
           ${f('Next renewal', rn.due ? `${licDateFmt(rn.due)} <span class="lic-rn ${rn.cls}" data-lic-id="${id}">${esc(rn.text)}</span>` : dash)}
         </div>
+        ${licDuesHtml(x)}
         ${more ? `<div class="lic-sec">More details</div><div class="lic-more">${more}</div>` : ''}
         <div class="lic-act"><button class="btn soft" onclick="licCopy('${id}')" title="Copy all of this customer's data">📋 Copy</button><button class="btn ghost" onclick="licForm('${id}')">✏️ Edit</button><button class="btn ghost lic-del" onclick="licDel('${id}')" title="${isAdmin() ? 'Delete' : 'The admin must approve'}">${isAdmin() ? '🗑 Delete' : '📨 Request'}</button></div>
       </div></details>`;
