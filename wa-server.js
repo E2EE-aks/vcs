@@ -30,7 +30,7 @@ module.exports = function makeWhatsApp(o) {
 
   /* Two copies of the WhatsApp library can be installed: the old one ("@whiskeysockets/baileys" 6.x) and the new one ("baileys" 7.x).
      WhatsApp changed what it accepts when linking a device, so open2() tries both, in turn, until a QR code appears. */
-  let goodVi = 0;                       // the connect way that worked last (see open2)
+  let goodVi = 1;                       // the connect way that worked last (see open2). Starts at 'B': the new library (7.x) understands WhatsApp's hidden-number (@lid) messages
   let lib = null, libAlt = null, curMode = 'legacy', QR = null;
   function libFor(mode) {
     if (mode === 'alt') { if (!libAlt) { try { libAlt = require('baileys'); } catch (e) { return null; } } return libAlt; }
@@ -2070,6 +2070,7 @@ module.exports = function makeWhatsApp(o) {
   }
   async function botMain(uid, s, wm) {                                       // called for every live message; ignores everything except the allowed numbers
     try {
+      if (wm && wm.key && !wm.message && !wm.key.fromMe && uid === 'ADMIN') warn('WhatsApp bot: a message arrived that could not be opened', String(wm.key.remoteJid || ''));
       if (!wm || !wm.key || !wm.message || !s.sock || s.status !== 'open') return;
       if (unwrap(wm.message).pollUpdateMessage) return;                // a vote on a poll is handled by pollVote, never as a chat message
       if (uid !== 'ADMIN' && !wm.key.fromMe) return;                  // other users' own WhatsApp: only their "Message yourself" chat talks to the bot
@@ -2093,6 +2094,7 @@ module.exports = function makeWhatsApp(o) {
           botMiss = { num: digits(pn), at: Date.now(), off: !c.on };
           warn('WhatsApp bot ignored help', !c.on ? 'bot is off' : (botMiss.num ? 'number not in list: ' + botMiss.num : 'sender number unknown'));
         }
+        if (k9 && /^help$/i.test(String(k9.text || '').trim())) console.log('WhatsApp bot got help from', digits(pn) || jid, '| library', libVer(), '| numbers in list', c.nums.length);
         const num = !c.on ? '' : self ? (botMatch(pn, c.nums) || digits(s.number)) : (c.nums.length ? botMatch(pn, c.nums) : ''); if (!num) { if (self) return; const k0 = kindText(wm.message); if (k0 && !botDup(wm, k0.kind === 'text' ? (k0.text || '') : '#' + String(wm.key.id || ''))) relayIn(uid, s, wm, jid, c); return; }
         const k = kindText(wm.message), text = k && k.kind === 'text' ? (k.text || '') : '', voice = !!(k && k.kind === 'voice');
         if (botDup(wm, text || (k && k.kind !== 'text' ? '#' + String(wm.key.id || '') : ''))) return;                                   // the same message again -> no second answer
