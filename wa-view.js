@@ -252,13 +252,17 @@
     catch(e){ if (e.code === 'AUTH'){ return handleErr(e); } G.err = e.message || 'Could not reach the server'; G.st = G.st || { configured:true, connected:false, status:'idle' }; }
     if (S.view === 'whatsapp') draw();
     if (G.st.connected && !G.loaded) chats(true);
-    clearInterval(POLL); POLL = setInterval(tick, 2500);
+    clearInterval(POLL); POLL = setInterval(tick, 5000);
   };
   async function tick(){
     if (S.view !== 'whatsapp'){ clearInterval(POLL); POLL = null; return; }
     if (document.hidden) return;
+    if (G.ticking) return; G.ticking = true;
     try {
-      var prev = G.st && G.st.status, st = await quiet('waStatus'), was0 = G.starting, err0 = G.err; G.st = st;
+      var prev = G.st && G.st.status, st = await quiet('waStatus'), was0 = G.starting, err0 = G.err;
+      if (st.connected) G.downAt = 0;
+      else if (prev === 'open' && st.status !== 'qr' && Date.now() - (G.downAt = G.downAt || Date.now()) < 90000) return;   // short reconnect: don't rebuild the screen
+      G.st = st;
       if (st.status === 'qr' || st.connected){ G.err = ''; }
       else if (st.status === 'idle'){
         if (st.error){ G.err = st.error; G.starting = false; }
@@ -270,6 +274,7 @@
         else { await chats(true); if (G.open) await poll(); if (G.f === 'status') await loadStat(true); }
       } else if (st.status === 'qr' || st.status === 'starting' || prev !== st.status){ draw(); }
     } catch(e){ if (e.code === 'AUTH' || e.code === 'PAYDUE') handleErr(e); }
+    finally { G.ticking = false; }
   }
 
   /* ---------- drawing ---------- */
@@ -731,7 +736,7 @@
   var slots = function(){ return S.me && S.me.primary ? [1, 2, 3] : [1]; };
   var F = { slot:1 };
   function fromHtml(){
-    return '<div class="field"><label>Kis number se</label><select class="select" id="wxSlot">' + slots().map(function(n){ return '<option value="' + n + '"' + (n === F.slot ? ' selected' : '') + '>Sender ' + n + '</option>'; }).join('') + '</select><div id="wxLink" class="muted">Check ho raha hai…</div></div>';
+    return '<div class="field"><label>Kis number se</label><select class="select" id="wxSlot">' + slots().map(function(n){ return '<option value="' + n + '"' + (n === F.slot ? ' selected' : '') + '>Sender ' + n + ' (check ho raha hai)</option>'; }).join('') + '</select><div id="wxLink" class="muted">Check ho raha hai…</div></div>';
   }
   async function link(w, then){
     var box = w.querySelector('#wxLink'), slot = F.slot;
@@ -741,7 +746,7 @@
       if (r.connected){ box.innerHTML = '✅ ' + esc(r.number || 'Connected'); if (then) then(); return; }
       if (r.pairCode){ box.innerHTML = 'Code: <b>' + esc(r.pairCode) + '</b><br>Us phone me Linked devices → Link with phone number me daalo.'; }
       else if (!box.querySelector('input')){
-        box.innerHTML = 'Ye sender link nahi hai.<input class="input" type="tel" placeholder="919876543210"><button type="button" class="btn soft sm">Link karo</button>';
+        box.innerHTML = 'Apna number likho (91 ke saath):<input class="input" type="tel" placeholder="919876543210"><button type="button" class="btn soft sm">Link karo</button>';
         box.querySelector('button').onclick = async function(){
           try{ var p = await api('waPair', { slot:slot, phone:box.querySelector('input').value }); if (p.error) toast(p.error, true); box.innerHTML = ''; link(w, then); }catch(e){ handleErr(e); }
         };
@@ -750,7 +755,14 @@
       setTimeout(function(){ if (w.isConnected && slot === F.slot) link(w, then); }, 4000);
     }catch(e){ box.textContent = e.message; }
   }
-  function slotBind(w, then){ w.querySelector('#wxSlot').onchange = function(){ F.slot = Number(this.value); w.querySelector('#wxLink').innerHTML = ''; if (then) then(true); link(w, then); }; link(w, then); }
+  function slotNames(w){
+    slots().forEach(async function(n){
+      try{ var r = await api('waStatus', { slot:n }), o = w.querySelector('#wxSlot option[value="' + n + '"]');
+        if (o) o.textContent = r.connected ? 'Sender ' + n + ' — +' + String(r.number || '').replace(/^\+/, '') : '➕ Apna number jodo (Sender ' + n + ')';
+      }catch(e){}
+    });
+  }
+  function slotBind(w, then){ slotNames(w); w.querySelector('#wxSlot').onchange = function(){ F.slot = Number(this.value); w.querySelector('#wxLink').innerHTML = ''; if (then) then(true); link(w, then); }; link(w, then); }
 
   window.waAutoOpen = function(){
     var w = openModal('<h3>⏰ Auto sender</h3>' + fromHtml() +

@@ -2293,6 +2293,13 @@ module.exports = function makeWhatsApp(o) {
   };
   const msgView = (uid, jid, m) => { const x = Object.assign({}, m); delete x.key; delete x.sec; if (m.media) x.url = link(uid, jid, m.id, 'm'); return x; };
 
+  /* The WhatsApp library sometimes fails inside its own background work (e.g. "bad-request" while asking the phone to resend a message).
+     Nothing can catch that from outside, and Node would stop the whole server for it - so log it and keep running. */
+  if (!globalThis.__waGuard) {
+    globalThis.__waGuard = true;
+    process.on('unhandledRejection', e => console.warn('Ignored background error:', String((e && e.stack) || e).slice(0, 500)));
+  }
+
   /* ---------- Auto sender + Bulk ---------- */
   const DAY_MAX = 100, BULK_MAX = 50, bulks = new Map();
   let autoC = null, autoBusy = false;

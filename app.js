@@ -70,7 +70,7 @@ function wakeApi(){                                              // -> Promise<t
     let n = 0, waited = false;
     const t = () => fetch(API_URL + '/?w=' + Date.now(), { cache:'no-store' })
       .then(r => { if (!r.ok) throw new Error('down'); API_UP = true; res(waited); })
-      .catch(() => { if (!waited){ waited = true; try { toast('⏳ Server jag raha hai… 30-60 second lag sakte hain'); } catch {} } if (++n >= 30){ res(waited); return; } setTimeout(t, 3000); });
+      .catch(() => { waited = true; if (n === 2){ try { toast('⏳ Server jag raha hai… 30-60 second lag sakte hain'); } catch {} } if (++n >= 30){ res(waited); return; } setTimeout(t, 3000); });
     t();
   }).then(w => { WAKE = null; return w; });
   return WAKE;
