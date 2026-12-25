@@ -11,7 +11,36 @@
     + '#depBar .f{height:100%;border-radius:99px;background-color:#8b5cf6;transition:width .8s}'
     + '#depBar .run .f,.db-seg.wait{animation:dbMove .7s linear infinite}#depBar .ok .f{background-color:#22c55e}#depBar .bad .f{background-color:#ef4444}'
     + '@keyframes dbMove{to{background-position:20px 0}}@media (prefers-reduced-motion:reduce){#depBar .f,.db-seg{animation:none!important}}';
+  css.textContent += '#depBar{touch-action:none;cursor:move;user-select:none;-webkit-user-select:none}'
+    + '#depBar.mini{right:auto;width:64px;height:64px;padding:4px;margin:0;border-radius:50%;background:conic-gradient(#fff var(--p),rgba(255,255,255,.25) 0);box-shadow:0 8px 24px rgba(225,29,72,.55),0 0 0 6px rgba(244,63,94,.18)}'
+    + '#depBar .ball{width:100%;height:100%;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle at 32% 28%,#ff8fa3,#e11d48 55%,#9f1239);font-size:18px;line-height:1.1;font-weight:800}#depBar .ball small{font-size:11px}'
+    + '#depBar.mini.done{box-shadow:0 8px 24px rgba(22,163,74,.55),0 0 0 6px rgba(34,197,94,.18)}#depBar.done .ball{background:radial-gradient(circle at 32% 28%,#86efac,#16a34a 55%,#14532d)}';
   document.head.appendChild(css);
+  var pos = { bar:null, mini:null }, drag = null;           // where the person last left the card / the circle
+  function place(){
+    if (!box) return;
+    var k = hidden ? 'mini' : 'bar', p = pos[k] || (hidden ? { x:window.innerWidth - 80, y:window.innerHeight - 170 } : null);
+    if (!p){ box.style.left = box.style.top = box.style.right = box.style.bottom = box.style.width = box.style.margin = ''; return; }
+    var x = Math.max(8, Math.min(p.x, window.innerWidth - box.offsetWidth - 8)), y = Math.max(8, Math.min(p.y, window.innerHeight - box.offsetHeight - 8));
+    box.style.left = x + 'px'; box.style.top = y + 'px'; box.style.right = box.style.bottom = 'auto';
+  }
+  function make(){
+    box = document.createElement('div'); box.id = 'depBar'; document.body.appendChild(box);
+    box.addEventListener('pointerdown', function(e){
+      if (e.target.closest('button')) return;
+      var r = box.getBoundingClientRect(); drag = { sx:e.clientX, sy:e.clientY, x:r.left, y:r.top, w:r.width, moved:false }; box.setPointerCapture(e.pointerId);
+    });
+    box.addEventListener('pointermove', function(e){
+      if (!drag) return; var dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 8) return;
+      drag.moved = true; if (!hidden){ box.style.width = drag.w + 'px'; box.style.margin = '0'; }
+      pos[hidden ? 'mini' : 'bar'] = { x:drag.x + dx, y:drag.y + dy }; place();
+    });
+    box.addEventListener('pointerup', function(){ var tap = drag && !drag.moved; drag = null; if (tap && hidden){ hidden = false; redraw(); } });
+    box.addEventListener('pointercancel', function(){ drag = null; });
+    box.addEventListener('click', function(e){ if (e.target.closest('button')){ hidden = true; redraw(); } });
+  }
+  function redraw(){ if (box){ box._h = ''; box.innerHTML = ''; box.style.cssText = ''; } tick(); }
 
   var box = null, on = false, hidden = false, result = '', start = {}, endAt = 0;
   function est(k, t0){ start[k] = start[k] || t0 || Date.now(); return Math.min(95, Math.round(5 + 90 * (1 - Math.exp(-(Date.now() - start[k]) / 70000)))); }
@@ -40,16 +69,26 @@
     var finished = !c && !pending;
     if (finished && !endAt) endAt = Date.now();
     if (finished && Date.now() - endAt > 15000) return close();
-    if (hidden) return;
-    if (!box){ box = document.createElement('div'); box.id = 'depBar'; document.body.appendChild(box);
-      box.addEventListener('click', function(e){ if (e.target.closest('button')){ hidden = true; box.remove(); box = null; } }); }
-    var title = result === 'ok' ? '🎉 Sab live ho gaya' : /bad/.test(result) || gh === 'bad' ? '❌ Deploy fail hua' : finished ? '✅ Ho gaya' : '🚀 Deploy chal raha hai';
+    if (!box) make();
+    var bad = /bad/.test(result) || gh === 'bad';
+    var title = result === 'ok' ? '🎉 Sab live ho gaya' : bad ? '❌ Deploy fail hua' : finished ? '✅ Ho gaya' : '🚀 Deploy chal raha hai';
     var html = '<div class="h"><span>' + title + '</span><button type="button" aria-label="Band karo">✕</button></div>' + rows;
+    if (hidden){                                      // small circle: the ring shows the overall progress
+      var tmp = document.createElement('div'); tmp.innerHTML = rows;
+      var all = tmp.querySelectorAll('.f'), sum = 0; [].forEach.call(all, function(f){ sum += parseFloat(f.style.width) || 0; });
+      var pc = finished ? 100 : Math.round(sum / (all.length || 1));
+      html = '<div class="ball">' + (bad ? '❌' : finished ? '✅' : '🚀<small>' + pc + '%</small>') + '</div>';
+      box.className = 'mini' + (finished && !bad ? ' done' : ''); box.style.setProperty('--p', pc + '%');
+      if (box._h !== html){ box.innerHTML = html; box._h = html; }
+      return place();
+    }
+    box.className = '';
     if (box._h !== html){                       // sirf badlav par width update, taaki animation na ruke
       var old = [].map.call(box.querySelectorAll('.f'), function(f){ return f.style.width; });
       box.innerHTML = html; box._h = html;
       [].forEach.call(box.querySelectorAll('.f'), function(f, i){ if (!old[i]) return; var w = f.style.width; f.style.width = old[i]; f.offsetWidth; f.style.width = w; });
     }
+    place();
   }
 
   var finish = window.rdcFinish, stop = window.rdcStop;
