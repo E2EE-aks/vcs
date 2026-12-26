@@ -9132,7 +9132,11 @@ async function fnOpen(){
     const u = cur(); if (!u){ body.innerHTML = '<div class="empty-state">Abhi koi normal user nahi hai (admin ko sab access hota hai).</div>'; return; }
     const p = u.perms || {};
     body.innerHTML = FN_LIST.map(([k, t]) => `<div class="field"><label>${t}</label><select class="select" data-k="${k}">${[['none','Band (hidden)'],['view','Sirf dekh sakta hai'],['edit','Add / edit / delete']].map(o => `<option value="${o[0]}" ${(p[k] || 'none') === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select></div>`).join('')
-      + `<label class="tog"><input type="checkbox" data-k="emp" ${p.emp ? 'checked' : ''}> Employees add / edit / delete</label>`;
+      + `<label class="tog"><input type="checkbox" data-k="emp" ${p.emp ? 'checked' : ''}> Employees add / edit / delete</label><h4>More features</h4><div id="fnMore"><p class="muted">Loading…</p></div>`;
+    api('fnGet', { id:u.id }).then(r => {
+      const box = body.querySelector('#fnMore'); if (!box || sel.value !== u.id) return;
+      box.innerHTML = (window.FN_EXTRA || []).map(x => `<label class="tog"><input type="checkbox" data-x2="${x[0]}" ${r.off.includes(x[0]) ? '' : 'checked'}> ${x[1]}</label>`).join('');
+    }).catch(e => { const box = body.querySelector('#fnMore'); if (box) box.innerHTML = `<p class="muted">${esc(e.message)}</p>`; });
   };
   sel.onchange = paint; paint();
   w.querySelector('[data-x]').onclick = () => w.remove();
@@ -9142,6 +9146,8 @@ async function fnOpen(){
     btn.disabled = true;
     try{   // every other detail of the user is sent back unchanged
       S.users = (await api('saveUser', { id:u.id, username:u.username, name:u.name, email:u.email, password:'', role:u.role, active:u.active, needLoc:u.needLoc, payDue:u.payDue || '', perms })).users;
+      const more = [...body.querySelectorAll('[data-x2]')];
+      if (more.length) await api('fnSet', { id:u.id, off:more.filter(x => !x.checked).map(x => x.dataset.x2) });
       toast('✓ ' + (u.name || u.username) + ' ka access save ho gaya');
     }catch(e){ handleErr(e); }
     btn.disabled = false;

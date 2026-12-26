@@ -21,7 +21,7 @@ module.exports = function makeWhatsApp(o) {
   const deployFiles = o.deploy;                              // (files, message) -> commit on GitHub (set by server.js); Render then deploys the website
   const DIR = path.resolve(env.WA_DIR || path.join(__dirname, 'wa-sessions'));
   const CC = String(env.WA_DEFAULT_CC || '91').replace(/\D/g, '') || '91';
-  const ACTIONS = new Set(['waStatus', 'waStart', 'waPair', 'waLogout', 'waChats', 'waHistory', 'waSend', 'waContacts', 'waMore', 'waGroup', 'waSyncContacts', 'waStatuses', 'waBlue', 'waBlueAll', 'licWaGet', 'licWaSet', 'licWaTest', 'waForward', 'waBotGet', 'waBotSet', 'waBotPeople', 'aiTokenSave', 'waAutoGet', 'waAutoSave', 'waAutoDel', 'waBulkStart', 'waBulkStop', 'serverRoom', 'stockList', 'pxGet', 'pxSave', 'pxDel']);
+  const ACTIONS = new Set(['waStatus', 'waStart', 'waPair', 'waLogout', 'waChats', 'waHistory', 'waSend', 'waContacts', 'waMore', 'waGroup', 'waSyncContacts', 'waStatuses', 'waBlue', 'waBlueAll', 'licWaGet', 'licWaSet', 'licWaTest', 'waForward', 'waBotGet', 'waBotSet', 'waBotPeople', 'aiTokenSave', 'waAutoGet', 'waAutoSave', 'waAutoDel', 'waBulkStart', 'waBulkStop', 'serverRoom', 'stockList', 'pxGet', 'pxSave', 'pxDel', 'fnHidden', 'fnGet', 'fnSet']);
   const MAX = 30 * 1048576;                                   // biggest file we send or open
   const fail = (m, c) => globalThis.fail_(m, c || 'WA');
   const authUid = t => { const u = globalThis.checkToken_(t); if (!u) globalThis.fail_('Session expired. Please log in again.', 'AUTH'); return u; };
@@ -2334,6 +2334,9 @@ module.exports = function makeWhatsApp(o) {
     })().finally(() => { sharesJob = null; }));
   }
 
+  let fnOff = null;
+  async function fnMap() { if (!fnOff) { let v = {}; await withWb(() => { v = JSON.parse(PROPS().getProperty('FN_OFF') || '{}'); }); fnOff = fnOff || v; } return fnOff; }
+
   /* ---------- price alerts: WhatsApp message when a share crosses the price you chose (sent once) ---------- */
   let pxList = null, pxBusy = false;
   async function pxLoad() { if (!pxList) { let v = []; await withWb(() => { v = JSON.parse(PROPS().getProperty('WA_PX') || '[]'); }); pxList = pxList || v; } return pxList; }
@@ -2458,6 +2461,15 @@ module.exports = function makeWhatsApp(o) {
     if (a === 'serverRoom') { if (owner !== 'ADMIN') fail('Only the main admin can open the Server Room.'); return serverScan(); }
     if (a === 'stockList') return { ok: true, items: await stockList() };
     if (/^px(Get|Save|Del)$/.test(a)) return pxRoute(a, owner, req);
+    // features switched off for a user (Profile → Function)
+    const fm = await fnMap(), offList = owner === 'ADMIN' ? [] : (fm[owner] || []);
+    if (a === 'fnHidden') return { ok: true, off: offList };
+    if (a === 'fnGet' || a === 'fnSet') {
+      if (owner !== 'ADMIN') fail('Only the main admin can change access.');
+      if (a === 'fnSet') { fm[String(req.id)] = [].concat(req.off || []).map(String).slice(0, 40); await withWb(() => PROPS().setProperty('FN_OFF', JSON.stringify(fm))); }
+      return { ok: true, off: fm[String(req.id)] || [] };
+    }
+    if ((/^wa[A-Z]/.test(a) && offList.includes('whatsapp')) || (/^(stockList|px)/.test(a) && offList.includes('stocks'))) fail('You do not have access to this feature.');
     // extra sender numbers (main admin only): slot 2 and 3 are separate WhatsApp logins
     const slot = owner === 'ADMIN' && ['waStatus', 'waPair', 'waLogout', 'waContacts'].includes(a) ? Number(req.slot) || 1 : 1;
     const uid = sid(owner, slot), s = st(uid);
