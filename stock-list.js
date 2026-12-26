@@ -2,7 +2,9 @@
 (function(){
   'use strict';
   window.stockListOpen = async function(){
-    var w = openModal('<h3>📈 Stock</h3><input class="input" id="slQ" placeholder="Search company or symbol"><p class="muted" id="slN">Loading…</p><div id="slW"></div><div id="slL"></div><div class="foot"><button type="button" class="btn ghost" data-x>Close</button><button type="button" class="btn" data-a>🔔 Alert settings</button></div>', 'wide');
+    var w = openModal('<h3>📈 Stock</h3><input class="input" id="slQ" placeholder="Search company or symbol"><p class="muted" id="slN">Loading…</p><div class="card"><b>🔔 WhatsApp price alert</b><input class="input" id="pxSym" list="slSyms" placeholder="Stock symbol"><datalist id="slSyms"></datalist><select class="select" id="pxDir"><option value="above">Price goes above</option><option value="below">Price goes below</option></select><input class="input" id="pxPrice" type="number" step="0.05" placeholder="Price ₹"><input class="input" id="pxTo" type="tel" list="slCon" placeholder="Send to number (919876543210) or pick a contact"><datalist id="slCon"></datalist><button type="button" class="btn" id="pxAdd">Set alert</button><div id="pxL"></div></div><div id="slW"></div><div id="slL"></div><div class="foot"><button type="button" class="btn ghost" data-x>Close</button><button type="button" class="btn" data-a>🔔 Alert settings</button></div>', 'wide');
+    w.style.zIndex = 99999; w.style.padding = '0'; w.style.alignItems = 'stretch';
+    if (w.firstElementChild) w.firstElementChild.style.cssText += ';width:100%;max-width:100%;height:100%;max-height:100%;margin:0;border-radius:0;overflow:auto';
     var q = function(s){ return w.querySelector(s); }, all = [], data = null;
     q('[data-x]').onclick = function(){ w.remove(); };
     q('[data-a]').onclick = function(){ w.remove(); go('stocks'); };
@@ -16,8 +18,8 @@
     };
     var list = function(){
       var f = q('#slQ').value.trim().toUpperCase(), hit = all.filter(function(x){ return !f || x[0].indexOf(f) >= 0 || x[1].toUpperCase().indexOf(f) >= 0; });
-      q('#slN').textContent = all.length + ' NSE stocks' + (hit.length > 60 ? ' · showing 60, search to narrow' : '');
-      q('#slL').innerHTML = '<h4>All NSE stocks</h4>' + hit.slice(0, 60).map(function(x){ return row('<b>' + esc(x[0]) + '</b><br><small class="muted">' + esc(x[1]) + '</small>', '', '<button type="button" class="btn soft sm" data-add="' + esc(x[0]) + '">＋ Add</button>'); }).join('');
+      q('#slN').textContent = all.length + ' NSE stocks · showing ' + hit.length;
+      q('#slL').innerHTML = '<h4>All NSE stocks</h4>' + hit.map(function(x){ return row('<b>' + esc(x[0]) + '</b><br><small class="muted">' + esc(x[1]) + '</small>', '', '<span style="white-space:nowrap"><button type="button" class="btn ghost sm" data-px="' + esc(x[0]) + '">🔔</button> <button type="button" class="btn soft sm" data-add="' + esc(x[0]) + '">＋</button></span>'); }).join('');
     };
     w.addEventListener('click', async function(e){
       var b = e.target.closest('[data-add],[data-del]'); if (!b || !data) return;
@@ -26,9 +28,18 @@
       else s = s.filter(function(x){ return x !== b.dataset.del; });
       try { await api('stocksSave', { cfg: Object.assign({}, data.cfg, { symbols:s }) }); data = await api('stocksGet'); mine(); toast('✓ Saved'); } catch(er){ handleErr(er); }
     });
+    var alerts = function(r){ q('#pxL').innerHTML = r.items.map(function(x){ return row('<b>' + esc(x.sym) + '</b> ' + (x.up ? '≥' : '≤') + ' ₹' + x.price + '<br><small class="muted">' + esc(x.to.split('@')[0]) + (x.err ? ' · ⚠️ ' + esc(x.err) : '') + '</small>', '', '<button type="button" class="btn ghost sm" data-pxdel="' + esc(x.id) + '">✕</button>'); }).join(''); };
+    q('#pxAdd').onclick = async function(){ try { alerts(await api('pxSave', { sym:q('#pxSym').value, dir:q('#pxDir').value, price:q('#pxPrice').value, to:q('#pxTo').value })); toast('✓ Alert set'); } catch(e){ handleErr(e); } };
+    w.addEventListener('click', async function(e){
+      var p = e.target.closest('[data-px]'), d = e.target.closest('[data-pxdel]');
+      if (p){ q('#pxSym').value = p.dataset.px; q('#pxPrice').focus(); q('#pxSym').scrollIntoView({ block:'center' }); }
+      if (d){ try { alerts(await api('pxDel', { id:d.dataset.pxdel })); } catch(er){ handleErr(er); } }
+    });
+    api('pxGet').then(alerts).catch(handleErr);
+    api('waContacts').then(function(r){ q('#slCon').innerHTML = r.items.slice(0, 1000).map(function(c){ return '<option value="' + esc(String(c.number).replace(/\D/g, '')) + '">' + esc(c.name) + '</option>'; }).join(''); }).catch(function(){});
     q('#slQ').oninput = list;
     try { data = await api('stocksGet'); mine(); } catch(e){ handleErr(e); }
-    try { all = (await api('stockList')).items; list(); } catch(e){ q('#slN').textContent = e.message; }
+    try { all = (await api('stockList')).items; q('#slSyms').innerHTML = all.map(function(x){ return '<option value="' + esc(x[0]) + '">'; }).join(''); list(); } catch(e){ q('#slN').textContent = e.message; }
     var t = setInterval(async function(){ if (!w.isConnected) return clearInterval(t); try { data = await api('stocksGet'); mine(); } catch(e){} }, 30000);
   };
 })();

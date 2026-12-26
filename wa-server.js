@@ -21,7 +21,7 @@ module.exports = function makeWhatsApp(o) {
   const deployFiles = o.deploy;                              // (files, message) -> commit on GitHub (set by server.js); Render then deploys the website
   const DIR = path.resolve(env.WA_DIR || path.join(__dirname, 'wa-sessions'));
   const CC = String(env.WA_DEFAULT_CC || '91').replace(/\D/g, '') || '91';
-  const ACTIONS = new Set(['waStatus', 'waStart', 'waPair', 'waLogout', 'waChats', 'waHistory', 'waSend', 'waContacts', 'waMore', 'waGroup', 'waSyncContacts', 'waStatuses', 'waBlue', 'waBlueAll', 'licWaGet', 'licWaSet', 'licWaTest', 'waForward', 'waBotGet', 'waBotSet', 'waBotPeople', 'aiTokenSave', 'waAutoGet', 'waAutoSave', 'waAutoDel', 'waBulkStart', 'waBulkStop', 'serverRoom', 'stockList']);
+  const ACTIONS = new Set(['waStatus', 'waStart', 'waPair', 'waLogout', 'waChats', 'waHistory', 'waSend', 'waContacts', 'waMore', 'waGroup', 'waSyncContacts', 'waStatuses', 'waBlue', 'waBlueAll', 'licWaGet', 'licWaSet', 'licWaTest', 'waForward', 'waBotGet', 'waBotSet', 'waBotPeople', 'aiTokenSave', 'waAutoGet', 'waAutoSave', 'waAutoDel', 'waBulkStart', 'waBulkStop', 'serverRoom', 'stockList', 'pxGet', 'pxSave', 'pxDel']);
   const MAX = 30 * 1048576;                                   // biggest file we send or open
   const fail = (m, c) => globalThis.fail_(m, c || 'WA');
   const authUid = t => { const u = globalThis.checkToken_(t); if (!u) globalThis.fail_('Session expired. Please log in again.', 'AUTH'); return u; };
@@ -2308,21 +2308,66 @@ module.exports = function makeWhatsApp(o) {
   function stockList() {
     if (shares && Date.now() - sharesAt < 86400e3) return shares;
     return sharesJob || (sharesJob = (async () => {
-      const r = await fetch('https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json', { signal: AbortSignal.timeout(90000) });
-      if (!r.ok) fail('Could not load the stock list. Try again later.');
-      const dec = new TextDecoder(), out = []; let buf = '';
-      for await (const chunk of r.body) {
-        const parts = (buf + dec.decode(chunk, { stream: true })).split('}'); buf = parts.pop();
-        for (const p of parts) {
-          if (!/"exch_seg"\s*:\s*"NSE"/.test(p)) continue;
-          const sym = /"symbol"\s*:\s*"([^"]+)-EQ"/.exec(p), name = /"name"\s*:\s*"([^"]*)"/.exec(p);
-          if (sym) out.push([sym[1], name ? name[1] : '']);
-        }
+      // two public instrument files: Upstox first, Angel One as the spare
+      const SRC = [['https://assets.upstox.com/market-quote/instruments/exchange/NSE.json.gz', true, /"segment"\s*:\s*"NSE_EQ"/, /"instrument_type"\s*:\s*"EQ"/, /"trading_symbol"\s*:\s*"([^"]+)"/],
+        ['https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json', false, /"exch_seg"\s*:\s*"NSE"/, /-EQ"/, /"symbol"\s*:\s*"([^"]+)-EQ"/]];
+      const out = [];
+      for (const [url, gz, seg, kind, symRe] of SRC) {
+        try {
+          const r = await fetch(url, { signal: AbortSignal.timeout(90000) });
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          const stream = gz ? require('stream').Readable.fromWeb(r.body).pipe(require('zlib').createGunzip()) : r.body;
+          const dec = new TextDecoder(); let buf = '';
+          for await (const chunk of stream) {
+            const parts = (buf + dec.decode(chunk, { stream: true })).split('}'); buf = parts.pop();
+            for (const p of parts) {
+              if (!seg.test(p) || !kind.test(p)) continue;
+              const sym = symRe.exec(p), name = /"name"\s*:\s*"([^"]*)"/.exec(p);
+              if (sym) out.push([sym[1], name ? name[1] : '']);
+            }
+          }
+          if (out.length) break;
+        } catch (e) { out.length = 0; warn('Stock list from ' + url.split('/')[2], e && e.message); }
       }
       if (!out.length) fail('The stock list came back empty. Try again later.');
       shares = out.sort((x, y) => x[0] < y[0] ? -1 : 1); sharesAt = Date.now(); return shares;
     })().finally(() => { sharesJob = null; }));
   }
+
+  /* ---------- price alerts: WhatsApp message when a share crosses the price you chose (sent once) ---------- */
+  let pxList = null, pxBusy = false;
+  async function pxLoad() { if (!pxList) { let v = []; await withWb(() => { v = JSON.parse(PROPS().getProperty('WA_PX') || '[]'); }); pxList = pxList || v; } return pxList; }
+  const pxPut = () => withWb(() => PROPS().setProperty('WA_PX', JSON.stringify(pxList)));
+  async function pxRoute(a, owner, req) {
+    await pxLoad();
+    if (a === 'pxSave') {
+      const sym = String(req.sym || '').toUpperCase().replace(/[^A-Z0-9&-]/g, '').slice(0, 20), price = Number(req.price);
+      if (!sym || !(price > 0)) fail('Choose a stock and enter a price.');
+      if (pxList.filter(x => x.owner === owner).length >= 20) fail('You can keep up to 20 price alerts.');
+      pxList.push({ id: Date.now().toString(36), owner, sym, price, up: req.dir !== 'below', to: toJid(req.to) }); await pxPut();
+    }
+    if (a === 'pxDel') { pxList = pxList.filter(x => !(x.owner === owner && x.id === req.id)); await pxPut(); }
+    return { ok: true, items: pxList.filter(x => x.owner === owner) };
+  }
+  setInterval(async () => {
+    if (pxBusy) return; pxBusy = true;
+    try {
+      const prices = {};
+      for (const x of (await pxLoad()).slice()) {
+        try {
+          if (!(x.sym in prices)) {
+            const r = await fetch('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(x.sym) + '.NS?interval=1d&range=1d', { headers: { 'user-agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(8000) });
+            const m = (await r.json()).chart.result[0].meta; prices[x.sym] = { p: m.regularMarketPrice, t: m.regularMarketTime };
+          }
+          const q = prices[x.sym];
+          if (!q.p || Date.now() - q.t * 1000 > 900000 || (x.up ? q.p < x.price : q.p > x.price)) continue;   // only a fresh price counts
+          await limited(x.owner, x.to, '🔔 *' + x.sym + '* is ' + (x.up ? 'above' : 'below') + ' ₹' + x.price + '\nPrice: ₹' + q.p + '\nTime: ' + new Date(q.t * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }));
+          pxList = pxList.filter(y => y.id !== x.id); await pxPut();
+        } catch (e) { x.err = String(e.message || e).slice(0, 120); }
+      }
+    } catch (e) { warn('Price alerts', e && e.message); }
+    pxBusy = false;
+  }, 60000).unref();
 
   /* ---------- Server Room: the files this server is really running, their sizes and who uses whom ---------- */
   function serverScan() {
@@ -2412,6 +2457,7 @@ module.exports = function makeWhatsApp(o) {
     const a = req.action, owner = authUid(req.token);
     if (a === 'serverRoom') { if (owner !== 'ADMIN') fail('Only the main admin can open the Server Room.'); return serverScan(); }
     if (a === 'stockList') return { ok: true, items: await stockList() };
+    if (/^px(Get|Save|Del)$/.test(a)) return pxRoute(a, owner, req);
     // extra sender numbers (main admin only): slot 2 and 3 are separate WhatsApp logins
     const slot = owner === 'ADMIN' && ['waStatus', 'waPair', 'waLogout', 'waContacts'].includes(a) ? Number(req.slot) || 1 : 1;
     const uid = sid(owner, slot), s = st(uid);
