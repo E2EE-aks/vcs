@@ -1057,8 +1057,16 @@ module.exports = function makeWhatsApp(o) {
     return String(t || '').replace(/\r/g, '').replace(/^#{1,6}\s*(.+)$/gm, '*$1*').replace(/\*\*(.+?)\*\*/g, '*$1*').replace(/^\s*[-*]\s+/gm, '• ').replace(/^---+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
   }
   function aiChunks(t, n = 3500) { const out = []; let r = t; while (r.length > n) { let k = r.lastIndexOf('\n', n); if (k < n / 2) k = r.lastIndexOf(' ', n); if (k < n / 2) k = n; out.push(r.slice(0, k)); r = r.slice(k).trim(); } if (r) out.push(r); return out; }
-  async function aiAsk(tok, hist) {
-    const pu = aiClient(tok), msgs = [{ role: 'system', content: AI_SYS }].concat(hist.slice(-12));
+  const MAIL_SYS = 'Rewrite what the user gives you as a professional, polite e-mail in clear English, whatever language they wrote in. Keep every name, date, amount and fact exactly; never invent any. Reply with only the e-mail: first line "Subject: ...", a blank line, then the greeting, the body and "Regards," with the name only if the user gave one. No notes, no markdown.';
+  async function mailDraft(text, say) {
+    if (!text) return say('✉️ */email* ke baad likho ki mail me kya kehna hai.\nJaise: */email boss ko bolna hai ki kal 2 ghante late aaunga*');
+    try {
+      const tok = await AI_TOK.get(); if (!tok) return say('❌ AI abhi set nahi hai. Admin *help* > VCS AI me Puter token daale.');
+      for (const part of aiChunks(await aiAsk(tok, [{ role: 'user', content: text }], MAIL_SYS))) await say(part);
+    } catch (e) { return say('❌ Mail nahi bana paya: ' + botErr(e)); }
+  }
+  async function aiAsk(tok, hist, sys) {
+    const pu = aiClient(tok), msgs = [{ role: 'system', content: sys || AI_SYS }].concat(hist.slice(-12));
     const call = mdl => Promise.race([pu.ai.chat(msgs, { model: mdl }), new Promise((_, no) => setTimeout(() => no(new Error('60 second me jawab nahi aaya')), 60000))]);
     let r; try { r = await call(AI_MODEL()); } catch (e) { if (AI_MODEL() !== 'claude-haiku-4-5' && /model not found/i.test(String((e && e.message) || e))) r = await call('claude-haiku-4-5'); else throw e; }   // wrong / retired model id -> fall back to haiku
     const m = (r && r.message) || r; let out = typeof m === 'string' ? m : Array.isArray(m && m.content) ? m.content.map(b => (b && b.text) || '').join('') : String((m && m.content) || (r && r.text) || '');
@@ -1562,6 +1570,8 @@ module.exports = function makeWhatsApp(o) {
     };
     { const cu = await botGet(), bu = bindOf(s, cu, num); if (bu.unl) return unlStep(s, jid, low, t, num, cur, say); }   // number added as "New user": only Login / Create account
     if (BOT_HI.test(low)) return menu();
+    { const em = /^\s*\/e?mail\b([\s\S]*)$/i.exec(t);                    // "/email <anything, any language>" -> the same thing as a professional English e-mail
+      if (em) return mailDraft(em[1].trim().slice(0, 4000), say); }
     { const vk = /^voice key\s+(\S{20,})$/i.exec(t);                      // main admin: save the voice (Gemini) key once
       if (vk) { const b = bindOf(s, await botGet(), num); if ((b.acc || 'ADMIN') !== 'ADMIN') return say('❌ Ye sirf admin ke liye hai.');
         try { await VOX_KEY.set(vk[1]); } catch (e) { return say('❌ Key save nahi hui: ' + botErr(e)); }
@@ -2088,8 +2098,8 @@ module.exports = function makeWhatsApp(o) {
         const k1 = kindText(wm.message), t1 = k1 && k1.kind === 'text' ? (k1.text || '') : '';
         if (t1 && s.botTxt && s.botTxt.has(t1)) return;                 // same words as a message the bot itself sent = its own echo
         if (tsOf(wm.messageTimestamp) < (s.openAt || 0) - 2000 && !(/^help$/i.test(t1.trim()) && Date.now() - tsOf(wm.messageTimestamp) < 900000)) return;   // sent before this connection opened (re-delivered after a restart / deploy) - never answer old ones
-        if (!(k1 && (k1.kind === 'voice' || (k1.kind === 'text' && t1.length <= 300)))) return;   // only short typed text or a voice note
-        if (!botState.has(jid) && !(k1.kind === 'voice' || /^help$/i.test(t1.trim()) || /^voice key\s+\S{20,}$/i.test(t1.trim()))) return;   // no menu open: only the word "help" starts it
+        if (!(k1 && (k1.kind === 'voice' || (k1.kind === 'text' && (t1.length <= 300 || /^\s*\/e?mail\b/i.test(t1)))))) return;   // only short typed text or a voice note
+        if (!botState.has(jid) && !(k1.kind === 'voice' || /^help$/i.test(t1.trim()) || /^voice key\s+\S{20,}$/i.test(t1.trim()) || /^\/e?mail\b/i.test(t1.trim()))) return;   // no menu open: only the word "help" starts it
       }
       const kh = kindText(wm.message), isHelp = !!kh && /^help$/i.test(String(kh.text || '').trim());
     if (Date.now() - tsOf(wm.messageTimestamp) > (isHelp ? 900000 : 120000)) return;   // old message - never answer those ("help" sent while the server was waking still gets the menu)
