@@ -59,7 +59,7 @@
     if (st.view === 'chat' && st.chat && st.chat.with && typeof chatBack === 'function'){ chatBack(); return true; }
     if ((st.view === 'settings' || st.view === 'profile') && st.setSec && typeof setBack === 'function'){ setBack(); return true; }
     while (stack.length){ var v = stack.pop(); if (v && v !== st.view){ goBack(v); return true; } }
-    if (st.view !== 'dashboard'){ goBack('dashboard'); return true; }
+    if (st.view !== 'profile'){ goBack('profile'); return true; }
     return false;
   };
 

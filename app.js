@@ -12,7 +12,7 @@ const EK = 'att_tracker_emp';
 
 const isPhone = () => window.matchMedia('(max-width:640px)').matches;
 function defaultWf(){ return { date:'', month:'all', q:'', only:isPhone() }; }
-const S = { token:null, d:null, view:'dashboard', month:new Date().getMonth()+1, exp:{month:'all', cat:'all', q:'', tab:'tx', acc:'ME', lgFrom:'', lgTo:''}, setup:false,
+const S = { token:null, d:null, view:'profile', month:new Date().getMonth()+1, exp:{month:'all', cat:'all', q:'', tab:'tx', acc:'ME', lgFrom:'', lgTo:''}, setup:false,
   wy:new Date().getFullYear(), wcm:new Date().getMonth()+1, wf:defaultWf(), wAdd:{}, wEdit:null, wDraft:{}, wBusy:false, emp:null, me:null, as:null, users:null, logs:null, lf:{ u:'all', r:'all', q:'' }, photos:null, acts:null, af:{ u:'all', q:'' }, tt:{ date:'' }, pw:{ q:'' }, link:{ q:'', type:'all' }, lic:{ q:'' }, groups:null, sig:'' };
 
 const LV = { rows:new Map(), cli:new Map(), hist:[], dest:{}, stats:null, hello:null, conn:'off', since:0, retry:0, cn:0, f:{ q:'', mode:'all', poll:false }, open:new Set(), paused:false, ctl:null, rt:null, tick:null, dt:null, err:'', hcAt:0, c0:0, fatal:false };
@@ -924,14 +924,14 @@ function applyAccess(){
   const hide = (v, h) => { const b = document.querySelector(`#nav [data-v="${v}"]`); if (b) b.classList.toggle('hidden', h); };
   DNSHID.forEach(v => { const b = document.querySelector(`#nav [data-v="${v}"]`); if (b) b.classList.remove('hidden'); }); DNSHID = [];   // DNS lock: start clean, re-lock below
   const chatOnly = ['att','exp','work','pw','link','lic','vcs','rack','tt'].every(k => p[k] === 'none') && !isAdmin();
-  hide('dashboard', chatOnly);
+  hide('dashboard', true);   // Dashboard + Panel removed; Profile is the home screen
   hide('attendance', p.att === 'none'); hide('expenses', p.exp === 'none'); hide('work', p.work === 'none'); hide('timetable', p.tt === 'none'); hide('passwords', p.pw === 'none'); hide('links', p.link === 'none'); hide('lic', p.lic === 'none'); hide('vcs', p.vcs === 'none'); hide('rack', p.rack === 'none'); hide('logins', !isAdmin()); hide('deploy', !(S.me && S.me.primary)); hide('version', true); hide('updates', !!(S.me && S.me.primary)); hide('pay', !(S.me && S.me.primary));
   if (!DNSOK.ok) DNSG.views.forEach(v => { if (dnsGated(v)){ hide(v, true); DNSHID.push(v); } });   // DNS lock: hidden until the DNS is proven
   if ((dnsGated(S.view) && !DNSOK.ok) || (SECT[S.view] && p[SECT[S.view]] === 'none') || (S.view === 'logins' && !isAdmin()) || (S.view === 'deploy' && !(S.me && S.me.primary)) || (S.view === 'version' && !(S.me && S.me.primary)) || (S.view === 'pay' && !(S.me && S.me.primary))) S.view = chatOnly ? 'chat' : 'dashboard';
   try { if (S.me && S.me.primary && (S.view === 'version' || S.view === 'updates')){ DEP.tab = S.view; S.view = 'deploy'; } } catch(e){}   // Version + Updates live inside Deploy for the main admin
   try { if (S.me && S.me.primary && localStorage.getItem('ks_apk_chain')) akcResume(); } catch(e){}
   if (S.view === 'livechat' && !(S.me && S.me.primary)) S.view = chatOnly ? 'chat' : 'dashboard';
-  if (chatOnly && S.view === 'dashboard') S.view = 'chat';
+  if (S.view === 'dashboard' || S.view === 'panel') S.view = chatOnly ? 'chat' : 'profile';
 }
 /* view-only users: take the edit controls off the screen (the server blocks edits anyway) */
 function applyRO(v){
@@ -990,7 +990,7 @@ async function loadLogs(){
   if (!isAdmin()) return;
   try { S.logs = (await api('loginLog', { limit:300 })).logs; } catch(e){ S.logs = S.logs || []; }
   try { S.photos = (await api('loginPhotos', { limit:150 })).photos; } catch(e){ S.photos = S.photos || []; }
-  if (S.view === 'logins' || (S.view === 'dashboard' && !S.as)) render();
+  if (S.view === 'logins' || (S.view === 'profile' && !S.setSec && !S.as && !typing())) render();
 }
 async function loadActivity(){
   if (!(S.me && S.me.actLog && isAdmin())) return;    // the log is admin-only (the main admin can open it for users)
@@ -2885,13 +2885,14 @@ function startPay(){
 }
 function render(){
   if (!S.d) return;
+  if (S.view === 'dashboard' || S.view === 'panel') S.view = 'profile';
   const v = $('#view');
   updateEmpSel(); updateAsSel();
   let html = ({dashboard:vDashboard, attendance:vAttendance, expenses:vExpenses, work:vWork, timetable:vTimetable, chat:vChat, passwords:vPasswords, links:vLinks, lic:vLic, vcs:vVcs, rack:vRack, logins:vLogins, pay:vPay, deploy:vDeploy, updates:vUpdates, version:vVersion, config:vConfig, mail:vMail, telegram:(typeof vTelegram === 'function' ? vTelegram : () => ''), whatsapp:(typeof vWhatsapp === 'function' ? vWhatsapp : () => ''), youtube:(typeof vYoutube === 'function' ? vYoutube : () => ''), websites:(typeof vWebsites === 'function' ? vWebsites : () => ''), stocks:(typeof vStocks === 'function' ? vStocks : () => ''), pic2pdf:(typeof vPic2pdf === 'function' ? vPic2pdf : () => ''), pdf2pics:(typeof vPdf2pics === 'function' ? vPdf2pics : () => ''), ftp:(typeof vFtp === 'function' ? vFtp : () => ''), statuses:(typeof vStatuses === 'function' ? vStatuses : () => ''), themetab:(typeof vThemetab === 'function' ? vThemetab : () => ''), aitab:(typeof vAitab === 'function' ? vAitab : () => ''), ytdl:(typeof vYtdl === 'function' ? vYtdl : () => ''), settings:vSettings, profile:vProfile, livechat:vLiveChat})[S.view]();
   if (S.view === 'attendance') html += statusCardHtml();
   if (S.view === 'attendance' && window.attRemCard) html += attRemCard();
   if (S.view === 'attendance' && window.geoAttCard) html += geoAttCard();
-    if (S.view === 'dashboard' && isAdmin() && !S.as) html += recentLoginsCard();
+  if (S.view === 'profile' && !S.setSec && !S.as){ if (isAdmin()) html += recentLoginsCard(); }   // Recent logins live on Profile
   v.innerHTML = banner() + ((S.view === 'dashboard' || S.view === 'profile') ? tmpCountdownHtml() + payCountdownHtml() : '') + html;
   applyRO(v);
   startTmp(); startPay(); startLic();

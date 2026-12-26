@@ -8,7 +8,6 @@
 
   /* ---------- the groups (edit here to change the menu) ---------- */
   var GROUPS = [
-    { id: 'home', lb: 'Home', ic: 'sun', em: '🏠', items: [['dashboard', 'Dashboard'], ['panel', 'Panel']] },
     { id: 'day', lb: 'Mera Din', ic: 'sun', em: '🗓️', items: [['attendance', 'Attendance'], ['timetable', 'Time Table'], ['everyday', 'Everyday Task'], ['records', 'Records']] },
     { id: 'work', lb: 'Business', ic: 'case', em: '💼', items: [['work', 'Work'], ['vcs', 'VCS Complaint'], ['rack', 'Rack Mapping'], ['catalog', 'Catalog'], ['stockcount', 'Stock Count']] },
     { id: 'money', lb: 'Paisa', ic: 'wallet', em: '💰', items: [['expenses', 'Expenses'], ['lic', 'LIC'], ['stocks', 'Stocks'], ['pay', 'Plans & Payments']] },
