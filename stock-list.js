@@ -25,9 +25,20 @@
   }
   /* show big numbers the way the NSE page does: lakh (L) and crore (Cr) */
   function inr(v, unit, suf){ var n = parseFloat(String(v).replace(/,/g, '')); return isNaN(n) ? v : n >= unit ? (n / unit).toFixed(2) + ' ' + suf : n.toLocaleString('en-IN'); }
+  /* a filter without its own file is worked out from the main "Most Active Contracts" file */
+  function fromMain(view, rows){
+    var idx = function(x){ return /index|idx/i.test(x.inst) || /NIFTY|SENSEX|BANKEX/i.test(x.sym); };
+    var call = function(x){ return /^(call|ce)$/i.test(x.opt); }, put = function(x){ return /^(put|pe)$/i.test(x.opt); };
+    if (/Future/.test(view)) return rows.filter(function(x){ return /fut/i.test(x.inst); });
+    if (/Option/.test(view)) return rows.filter(function(x){ return call(x) || put(x); });
+    var m = /(Index|Stocks) (Calls|Puts)/.exec(view);
+    if (m) return rows.filter(function(x){ return idx(x) === (m[1] === 'Index') && (m[2] === 'Calls' ? call(x) : put(x)); });
+    var n = function(v){ return parseFloat(String(v).replace(/,/g, '')) || 0; };
+    return rows.slice().sort(function(a, b){ return n(b.oi) - n(a.oi); });      // by OI
+  }
   function saved(){ try { return JSON.parse(localStorage.getItem('ks_nse') || '{}'); } catch(e){ return {}; } }
   window.stockListOpen = async function(){
-    var w = openModal('<h3>📈 Stock</h3><a class="btn" style="display:block;text-align:center;text-decoration:none;margin-bottom:10px" href="https://www.nseindia.com/market-data/most-active-contracts" target="_blank" rel="noopener">📊 NSE live list kholo</a><select class="select" id="slView">' + VIEWS.map(function(v){ return '<option>' + v + '</option>'; }).join('') + '</select><select class="select" id="slSort"><option value="">NSE order</option><option value="vol">Sort by Volume</option><option value="val">Sort by Value</option></select><p class="muted">On nseindia.com choose this same filter, tap Download (.csv), then pick that file here.</p><input class="input" type="file" id="slFile" accept=".csv,text/csv"><input class="input" id="slQ" placeholder="Search symbol"><p class="muted" id="slN"></p><div id="slL"></div><div class="card"><b>🔔 WhatsApp price alert</b><input class="input" id="pxSym" list="slSyms" placeholder="Stock symbol"><datalist id="slSyms"></datalist><select class="select" id="pxDir"><option value="above">Price goes above</option><option value="below">Price goes below</option></select><input class="input" id="pxPrice" type="number" step="0.05" placeholder="Price ₹"><input class="input" id="pxTo" type="tel" list="slCon" placeholder="Send to number (919876543210) or pick a contact"><datalist id="slCon"></datalist><button type="button" class="btn" id="pxAdd">Set alert</button><div id="pxL"></div></div><div id="slW"></div><div class="foot"><button type="button" class="btn ghost" data-x>Close</button></div>', 'wide');
+    var w = openModal('<h3>📈 Stock</h3><a class="btn" style="display:block;text-align:center;text-decoration:none;margin-bottom:10px" href="https://www.nseindia.com/market-data/most-active-contracts" target="_blank" rel="noopener">📊 NSE live list kholo</a><select class="select" id="slView">' + VIEWS.map(function(v){ return '<option>' + v + '</option>'; }).join('') + '</select><select class="select" id="slSort"><option value="">NSE order</option><option value="vol">Sort by Volume</option><option value="val">Sort by Value</option></select><p class="muted">Upload the Most Active Contracts CSV and every filter works from it. For NSE’s exact list of one filter, upload that filter’s CSV while it is selected.</p><input class="input" type="file" id="slFile" accept=".csv,text/csv"><select class="select" id="slType"><option value="">All (stocks + index)</option><option value="stock">Only company stocks</option><option value="index">Only NIFTY / index</option></select><input class="input" id="slQ" placeholder="Search symbol"><p class="muted" id="slN"></p><div id="slL"></div><div class="card"><b>🔔 WhatsApp price alert</b><input class="input" id="pxSym" list="slSyms" placeholder="Stock symbol"><datalist id="slSyms"></datalist><select class="select" id="pxDir"><option value="above">Price goes above</option><option value="below">Price goes below</option></select><input class="input" id="pxPrice" type="number" step="0.05" placeholder="Price ₹"><input class="input" id="pxTo" type="tel" list="slCon" placeholder="Send to number (919876543210) or pick a contact"><datalist id="slCon"></datalist><button type="button" class="btn" id="pxAdd">Set alert</button><div id="pxL"></div></div><div id="slW"></div><div class="foot"><button type="button" class="btn ghost" data-x>Close</button></div>', 'wide');
     w.style.zIndex = 99999; w.style.padding = '0'; w.style.alignItems = 'stretch';
     if (w.firstElementChild) w.firstElementChild.style.cssText += ';width:100%;max-width:100%;height:100%;max-height:100%;margin:0;border-radius:0;overflow:auto';
     var q = function(s){ return w.querySelector(s); }, all = [], data = null;
@@ -42,11 +53,14 @@
     };
     var num = function(v){ return parseFloat(String(v).replace(/[^0-9.\-]/g, '')) || 0; };
     var list = function(){
-      var v = q('#slView').value, d = saved()[v], f = q('#slQ').value.trim().toUpperCase(), by = q('#slSort').value;
+      var v = q('#slView').value, store = saved(), d = store[v], main = store[VIEWS[0]], derived = !d && main, f = q('#slQ').value.trim().toUpperCase(), by = q('#slSort').value;
+      if (derived) d = { at:main.at, rows:fromMain(v, main.rows) };
       if (!d){ q('#slN').textContent = 'No file yet for this filter.'; q('#slL').innerHTML = ''; return; }
       var hit = d.rows.filter(function(x){ return !f || x.sym.toUpperCase().indexOf(f) >= 0; });
+      var type = q('#slType').value, isIndex = function(x){ return /index|idx/i.test(x.inst) || /NIFTY|SENSEX|BANKEX/i.test(x.sym); };
+      if (type) hit = hit.filter(function(x){ return isIndex(x) === (type === 'index'); });
       if (by) hit = hit.slice().sort(function(x, y){ return num(y[by]) - num(x[by]); });
-      q('#slN').textContent = hit.length + ' contracts · file added ' + new Date(d.at).toLocaleString('en-IN');
+      q('#slN').textContent = hit.length + ' of ' + d.rows.length + ' contracts · file added ' + new Date(d.at).toLocaleString('en-IN') + (derived ? ' · from the Most Active Contracts file, NSE’s own list for this filter can have more' : '');
       q('#slL').innerHTML = hit.map(function(x){
         var share = !/index|idx/i.test(x.inst) && !/NIFTY|SENSEX|BANKEX/i.test(x.sym);
         return row('<b>' + esc(x.sym) + '</b> <small>' + esc([x.opt === '-' ? '' : x.opt, x.strike === '-' || !num(x.strike) ? '' : x.strike].join(' ')) + '</small><br><small class="muted">' + esc([x.inst, x.exp].filter(Boolean).join(' · ')) + '<br>' + esc([x.vol && 'Volume ' + inr(x.vol, 1e5, 'L'), x.val && 'Value ' + inr(x.val, 1e7, 'Cr'), x.oi && 'OI ' + x.oi].filter(Boolean).join(' · ')) + '</small>',
@@ -55,7 +69,7 @@
       }).join('');
       q('#slSyms').innerHTML = hit.map(function(x){ return '<option value="' + esc(x.sym) + '">'; }).join('');
     };
-    q('#slView').onchange = list; q('#slSort').onchange = list;
+    q('#slView').onchange = list; q('#slSort').onchange = list; q('#slType').onchange = list;
     q('#slFile').onchange = async function(){
       var file = this.files[0]; if (!file) return;
       var rows = parseCsv(await file.text()); this.value = '';
