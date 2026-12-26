@@ -3,8 +3,29 @@
   'use strict';
   var goOld = window.go;            // any old link to the removed Stocks tab opens this page
   if (goOld) window.go = function(v){ return v === 'stocks' ? window.stockListOpen() : goOld.apply(this, arguments); };
+  var VIEWS = ['Most Active Contracts','Most Active Future Contracts','Most Active Option Contracts','Most Active Index Calls','Most Active Index Puts','Most Active Stocks Calls','Most Active Stocks Puts','Most Active Contracts by OI'];
+  /* CSV downloaded from the NSE page by hand. Cells may be quoted and contain commas or line breaks. */
+  function parseCsv(t){
+    var rows = [], row = [], cell = '', quoted = false;
+    t = t.replace(/^\uFEFF/, '');
+    for (var i = 0; i < t.length; i++){
+      var c = t[i];
+      if (quoted){ if (c === '"'){ if (t[i + 1] === '"'){ cell += '"'; i++; } else quoted = false; } else cell += c; }
+      else if (c === '"') quoted = true;
+      else if (c === ','){ row.push(cell.trim()); cell = ''; }
+      else if (c === '\n'){ row.push(cell.trim()); rows.push(row); row = []; cell = ''; }
+      else cell += c;
+    }
+    if (cell || row.length){ row.push(cell.trim()); rows.push(row); }
+    var head = (rows.shift() || []).map(function(h){ return h.toUpperCase().replace(/\s+/g, ' '); });
+    var col = function(re){ return head.findIndex(function(h){ return re.test(h); }); };
+    var k = { sym:col(/SYMBOL/), inst:col(/INSTRUMENT/), exp:col(/EXPIRY/), opt:col(/OPTION/), strike:col(/STRIKE/), ltp:col(/LTP|LAST/), chg:col(/%.*(CH)|CHA?NGE|CHNG/), vol:col(/VOLUME/), val:col(/VALUE|TURNOVER/), oi:col(/INTEREST|^OI/) };
+    if (k.sym < 0) return null;
+    return rows.filter(function(r){ return r[k.sym]; }).map(function(r){ var o = {}; Object.keys(k).forEach(function(n){ o[n] = k[n] >= 0 ? r[k[n]] || '' : ''; }); return o; });
+  }
+  function saved(){ try { return JSON.parse(localStorage.getItem('ks_nse') || '{}'); } catch(e){ return {}; } }
   window.stockListOpen = async function(){
-    var w = openModal('<h3>📈 Stock</h3><input class="input" id="slQ" placeholder="Search company or symbol"><p class="muted" id="slN">Loading…</p><div class="card"><b>🔔 WhatsApp price alert</b><input class="input" id="pxSym" list="slSyms" placeholder="Stock symbol"><datalist id="slSyms"></datalist><select class="select" id="pxDir"><option value="above">Price goes above</option><option value="below">Price goes below</option></select><input class="input" id="pxPrice" type="number" step="0.05" placeholder="Price ₹"><input class="input" id="pxTo" type="tel" list="slCon" placeholder="Send to number (919876543210) or pick a contact"><datalist id="slCon"></datalist><button type="button" class="btn" id="pxAdd">Set alert</button><div id="pxL"></div></div><div id="slW"></div><div id="slL"></div><div class="foot"><button type="button" class="btn ghost" data-x>Close</button></div>', 'wide');
+    var w = openModal('<h3>📈 Stock</h3><select class="select" id="slView">' + VIEWS.map(function(v){ return '<option>' + v + '</option>'; }).join('') + '</select><select class="select" id="slSort"><option value="">NSE order</option><option value="vol">Sort by Volume</option><option value="val">Sort by Value</option></select><p class="muted">On nseindia.com choose this same filter, tap Download (.csv), then pick that file here.</p><input class="input" type="file" id="slFile" accept=".csv,text/csv"><input class="input" id="slQ" placeholder="Search symbol"><p class="muted" id="slN"></p><div class="card"><b>🔔 WhatsApp price alert</b><input class="input" id="pxSym" list="slSyms" placeholder="Stock symbol"><datalist id="slSyms"></datalist><select class="select" id="pxDir"><option value="above">Price goes above</option><option value="below">Price goes below</option></select><input class="input" id="pxPrice" type="number" step="0.05" placeholder="Price ₹"><input class="input" id="pxTo" type="tel" list="slCon" placeholder="Send to number (919876543210) or pick a contact"><datalist id="slCon"></datalist><button type="button" class="btn" id="pxAdd">Set alert</button><div id="pxL"></div></div><div id="slW"></div><div id="slL"></div><div class="foot"><button type="button" class="btn ghost" data-x>Close</button></div>', 'wide');
     w.style.zIndex = 99999; w.style.padding = '0'; w.style.alignItems = 'stretch';
     if (w.firstElementChild) w.firstElementChild.style.cssText += ';width:100%;max-width:100%;height:100%;max-height:100%;margin:0;border-radius:0;overflow:auto';
     var q = function(s){ return w.querySelector(s); }, all = [], data = null;
@@ -17,10 +38,29 @@
         return row('<b>' + esc(s) + '</b><br><small class="muted">' + (p && p.t ? new Date(p.t * 1000).toLocaleString('en-IN', { timeZone:'Asia/Kolkata' }) : 'waiting for price') + '</small>', '<b>' + (p && p.p ? '₹' + Number(p.p).toLocaleString('en-IN') : '–') + '</b>', '<button type="button" class="btn ghost sm" data-del="' + esc(s) + '">✕</button>');
       }).join('') || '<p class="muted">Search and add a stock.</p>');
     };
+    var num = function(v){ return parseFloat(String(v).replace(/[^0-9.\-]/g, '')) || 0; };
     var list = function(){
-      var f = q('#slQ').value.trim().toUpperCase(), hit = all.filter(function(x){ return !f || x[0].indexOf(f) >= 0 || x[1].toUpperCase().indexOf(f) >= 0; });
-      q('#slN').textContent = all.length + ' NSE stocks · showing ' + hit.length;
-      q('#slL').innerHTML = '<h4>All NSE stocks</h4>' + hit.map(function(x){ return row('<b>' + esc(x[0]) + '</b><br><small class="muted">' + esc(x[1]) + '</small>', '', '<span style="white-space:nowrap"><button type="button" class="btn ghost sm" data-px="' + esc(x[0]) + '">🔔</button> <button type="button" class="btn soft sm" data-add="' + esc(x[0]) + '">＋</button></span>'); }).join('');
+      var v = q('#slView').value, d = saved()[v], f = q('#slQ').value.trim().toUpperCase(), by = q('#slSort').value;
+      if (!d){ q('#slN').textContent = 'No file yet for this filter.'; q('#slL').innerHTML = ''; return; }
+      var hit = d.rows.filter(function(x){ return !f || x.sym.toUpperCase().indexOf(f) >= 0; });
+      if (by) hit = hit.slice().sort(function(x, y){ return num(y[by]) - num(x[by]); });
+      q('#slN').textContent = hit.length + ' contracts · file added ' + new Date(d.at).toLocaleString('en-IN');
+      q('#slL').innerHTML = hit.map(function(x){
+        var share = !/index|idx/i.test(x.inst) && !/NIFTY|SENSEX|BANKEX/i.test(x.sym);
+        return row('<b>' + esc(x.sym) + '</b> <small>' + esc([x.opt === '-' ? '' : x.opt, x.strike === '-' || !num(x.strike) ? '' : x.strike].join(' ')) + '</small><br><small class="muted">' + esc([x.inst, x.exp].filter(Boolean).join(' · ')) + '<br>' + esc([x.vol && 'Vol ' + x.vol, x.val && 'Value ' + x.val, x.oi && 'OI ' + x.oi].filter(Boolean).join(' · ')) + '</small>',
+          '<span style="text-align:right"><b>' + esc(x.ltp) + '</b><br><small style="color:' + (num(x.chg) < 0 ? '#dc2626' : '#16a34a') + '">' + esc(x.chg) + '%</small></span>',
+          share ? '<span style="white-space:nowrap"><button type="button" class="btn ghost sm" data-px="' + esc(x.sym) + '">🔔</button> <button type="button" class="btn soft sm" data-add="' + esc(x.sym) + '">＋</button></span>' : '<span></span>');
+      }).join('');
+      q('#slSyms').innerHTML = hit.map(function(x){ return '<option value="' + esc(x.sym) + '">'; }).join('');
+    };
+    q('#slView').onchange = list; q('#slSort').onchange = list;
+    q('#slFile').onchange = async function(){
+      var file = this.files[0]; if (!file) return;
+      var rows = parseCsv(await file.text()); this.value = '';
+      if (!rows || !rows.length) return toast('This is not the NSE CSV file', true);
+      var all = saved(); all[q('#slView').value] = { at:Date.now(), rows:rows.slice(0, 500) };
+      try { localStorage.setItem('ks_nse', JSON.stringify(all)); } catch(e){ return toast('Could not save on this phone', true); }
+      list(); toast('✓ ' + rows.length + ' contracts loaded');
     };
     w.addEventListener('click', async function(e){
       var b = e.target.closest('[data-add],[data-del]'); if (!b || !data) return;
@@ -44,7 +84,7 @@
       if (data.cfg.wa || data.cfg.push){ await api('stocksSave', { cfg: Object.assign({}, data.cfg, { wa:false, push:false, on:true }) }); data = await api('stocksGet'); }
       mine();
     } catch(e){ handleErr(e); }
-    try { all = (await api('stockList')).items; q('#slSyms').innerHTML = all.map(function(x){ return '<option value="' + esc(x[0]) + '">'; }).join(''); list(); } catch(e){ q('#slN').textContent = e.message; }
+    list();
     var t = setInterval(async function(){ if (!w.isConnected) return clearInterval(t); try { data = await api('stocksGet'); mine(); } catch(e){} }, 30000);
   };
 })();
