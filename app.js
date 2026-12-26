@@ -1113,6 +1113,7 @@ function userForm(id){
         ${isAdmin() ? `<label class="tog"><input type="checkbox" name="p_addUser" ${p.addUser ? 'checked' : ''}> Can add new users <span class="muted">(each user they add joins their group and sees only them in Chat)</span></label>
         <label class="tog"><input type="checkbox" name="p_theme" ${p.theme ? 'checked' : ''}> Can change theme & customisation <span class="muted">(what they change is applied to every user)</span></label>` : ''}
       </fieldset>
+      <div id="ufMore"></div>
       ${S.me.primary ? seeBox(x) : ''}
       <label class="tog"><input type="checkbox" name="active" ${(!x || x.active) ? 'checked' : ''}> Account active (untick to block sign-in)</label>
       ${isAdmin() ? `<label class="tog"><input type="checkbox" name="needLoc" ${x && x.needLoc ? 'checked' : ''}> Location required to sign in <span class="muted">(blocks login unless the phone gives a real GPS location, accurate to 500 m)</span></label>
@@ -1126,6 +1127,13 @@ function userForm(id){
   w.querySelector('[data-x]').onclick = () => w.remove();
   const roleEl = w.querySelector('#ufRole');
   if (roleEl) roleEl.onchange = () => { w.querySelector('#ufPerms').disabled = roleEl.value === 'admin'; };
+  // Stock, WhatsApp, Metro... (main admin only). A new user starts with Chat only, like the permissions above.
+  const more = w.querySelector('#ufMore');
+  if (more && S.me.primary){
+    const boxes = off => { more.innerHTML = `<fieldset style="border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:14px"><legend>More features</legend>${(window.FN_EXTRA || []).map(f => `<label class="tog"><input type="checkbox" data-x3="${f[0]}" ${off.includes(f[0]) ? '' : 'checked'}> ${f[1]}</label>`).join('')}</fieldset>`; };
+    if (x) api('fnGet', { id:x.id }).then(r => boxes(r.off)).catch(e => { more.innerHTML = `<p class="muted">More features load nahi hue: ${esc(e.message)}</p>`; });
+    else boxes((window.FN_EXTRA || []).map(f => f[0]).filter(k => k !== 'chat'));
+  }
   w.querySelector('#uf').onsubmit = async ev => {
     ev.preventDefault(); const f = new FormData(ev.target), btn = ev.submitter; btn.disabled = true;
     try {
@@ -1133,6 +1141,9 @@ function userForm(id){
         role:f.get('role') || 'user', active:!!f.get('active'), needLoc:!!f.get('needLoc'), payDue:f.get('payDue') || '', ...(isAdmin() ? { sessHours:Number(f.get('sessHours')) || 0 } : {}), ...(isAdmin() && f.get('tempHours') !== null && f.get('tempHours') !== '' ? { tempHours:Number(f.get('tempHours')) } : {}),
         ...(S.me.primary ? { see:f.getAll('see') } : {}),
         perms:{ att:f.get('p_att'), exp:f.get('p_exp'), work:f.get('p_work'), pw:f.get('p_pw'), link:f.get('p_link'), lic:f.get('p_lic'), vcs:f.get('p_vcs'), rack:f.get('p_rack'), tt:f.get('p_tt'), emp:!!f.get('p_emp'), creds:!!f.get('p_creds'), addUser:!!f.get('p_addUser'), theme:!!f.get('p_theme') } });
+      const ticks = [...w.querySelectorAll('[data-x3]')], uname = String(f.get('username')).trim().toLowerCase();
+      const saved = x || (r.users || []).find(u => String(u.username).toLowerCase() === uname);
+      if (ticks.length && saved) await api('fnSet', { id:saved.id, off:ticks.filter(t => !t.checked).map(t => t.dataset.x3) }).catch(handleErr);
       S.users = r.users; w.remove(); if (!isAdmin()) await loadAll();   // a new user may have created / joined my group
       render(); toast(x ? 'User updated' : 'User added'); chatLoadUsers();
     } catch(e){ btn.disabled = false; handleErr(e); }
