@@ -21,7 +21,7 @@ module.exports = function makeWhatsApp(o) {
   const deployFiles = o.deploy;                              // (files, message) -> commit on GitHub (set by server.js); Render then deploys the website
   const DIR = path.resolve(env.WA_DIR || path.join(__dirname, 'wa-sessions'));
   const CC = String(env.WA_DEFAULT_CC || '91').replace(/\D/g, '') || '91';
-  const ACTIONS = new Set(['waStatus', 'waStart', 'waPair', 'waLogout', 'waChats', 'waHistory', 'waSend', 'waContacts', 'waMore', 'waGroup', 'waSyncContacts', 'waStatuses', 'waBlue', 'waBlueAll', 'licWaGet', 'licWaSet', 'licWaTest', 'waForward', 'waBotGet', 'waBotSet', 'waBotPeople', 'aiTokenSave', 'waAutoGet', 'waAutoSave', 'waAutoDel', 'waBulkStart', 'waBulkStop', 'serverRoom', 'aiUse', 'aiUsage']);
+  const ACTIONS = new Set(['waStatus', 'waStart', 'waPair', 'waLogout', 'waChats', 'waHistory', 'waSend', 'waContacts', 'waMore', 'waGroup', 'waSyncContacts', 'waStatuses', 'waBlue', 'waBlueAll', 'licWaGet', 'licWaSet', 'licWaTest', 'waForward', 'waBotGet', 'waBotSet', 'waBotPeople', 'aiTokenSave', 'waAutoGet', 'waAutoSave', 'waAutoDel', 'waBulkStart', 'waBulkStop', 'serverRoom', 'stockList']);
   const MAX = 30 * 1048576;                                   // biggest file we send or open
   const fail = (m, c) => globalThis.fail_(m, c || 'WA');
   const authUid = t => { const u = globalThis.checkToken_(t); if (!u) globalThis.fail_('Session expired. Please log in again.', 'AUTH'); return u; };
@@ -772,17 +772,10 @@ module.exports = function makeWhatsApp(o) {
     for (let i = 0; i < v.length; i++) if (String(v[i][sp[1] - 1]) === String(r.i)) return { found: true, owner: globalThis.ownerOf_(v[i][sp[2] - 1]) };
     return { found: false };
   }
-  /* Every permission question (Approve / Deny, "reply karna hai?") is for the admin only: the alert number (Deploy > WhatsApp alerts) or the linked number's own "Message yourself" chat. */
-  async function isAdminNum(num) {
-    let cfg = {}; try { cfg = JSON.parse(await withWb(() => PROPS().getProperty('VCS_WA_CFG') || '') || '{}'); } catch (e) {}
-    const to = String(cfg.to || '') || (o.alertTo ? await o.alertTo() : '') || (await licCfg()).to, key = x => digits(x).slice(-10), n = key(num);
-    return !!n && (n === key(to) || n === key(st('ADMIN').number));
-  }
   async function aprHandle(jid, low, num, wm, say, cur) {                    // true = this message was an approval answer (handled), false = not ours
     const m = /^([a-z0-9]+)(?:\s+([a-f0-9]{4,10}))?$/.exec(low); if (!m) return false;
     const word = m[1], code = m[2] || '', approve = APR_YES.has(word);
     if (!approve && !APR_NO.has(word)) return false;
-    if (!(await isAdminNum(num))) return false;                          // anyone else's "ok" / "no" is just a normal message: never answered, never decides anything
     const ci = wm && wm.message && (wm.message.extendedTextMessage || {}).contextInfo, qid = ci && ci.stanzaId ? String(ci.stanzaId) : '';
     let ref = null; if (qid) { const a = await aprLoad(), v = String(a.map[qid] || '').split(':'); if (v.length === 2) ref = { k: v[0], id: v[1] }; }
     if (!ref && !code) {                                                // no Reply and no code: works only when no menu chat is open and exactly ONE request is waiting
@@ -792,6 +785,8 @@ module.exports = function makeWhatsApp(o) {
       if (wait.length > 1) { await say('ℹ️ *' + wait.length + ' requests* pending hain, isliye pata nahi kaun si.\n\nJis message ka jawab dena hai use *Reply* karke 1 / 2 bhejo, ya likho:\n' + wait.map(x => '• *ok ' + x.id.slice(0, 6) + '* / *no ' + x.id.slice(0, 6) + '*  — ' + (x.k === 'del' ? 'delete: ' + (x.r.d || '') : 'payment: ' + (x.r.name || x.r.username || '') + ' ₹' + (x.r.price || 0))).join('\n')); return true; }
       ref = { k: wait[0].k, id: wait[0].id };
     }
+    const bd = ((await botGet()).bind || {})[num] || {};
+    if (bd.unl || (bd.acc || 'ADMIN') !== 'ADMIN') { await say('❌ Approve / Deny sirf main admin ke number se ho sakta hai.'); return true; }
     return aprDecide(ref, code, approve, say);
   }
   async function aprDecide(ref, code, approve, say) {              // run Approve / Deny for one request and tell what really happened
@@ -1012,7 +1007,7 @@ module.exports = function makeWhatsApp(o) {
   }
   async function relayHandle(s, jid, low, t, num, wm, say, cur) {       // true = handled here
     const bd = ((await botGet()).bind || {})[num] || {};
-    if ((bd.acc || 'ADMIN') !== 'ADMIN' || !(await isAdminNum(num))) return false;
+    if ((bd.acc || 'ADMIN') !== 'ADMIN') return false;
     if (cur && cur.step === 'relayText') {                               // the text to send
       if (['0', 'cancel', 'stop'].includes(low)) { botState.delete(jid); await say('❎ Reply cancel ho gaya.'); return true; }
       const k = wm && wm.message ? kindText(wm.message) : null;
@@ -1057,50 +1052,11 @@ module.exports = function makeWhatsApp(o) {
     return String(t || '').replace(/\r/g, '').replace(/^#{1,6}\s*(.+)$/gm, '*$1*').replace(/\*\*(.+?)\*\*/g, '*$1*').replace(/^\s*[-*]\s+/gm, '• ').replace(/^---+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
   }
   function aiChunks(t, n = 3500) { const out = []; let r = t; while (r.length > n) { let k = r.lastIndexOf('\n', n); if (k < n / 2) k = r.lastIndexOf(' ', n); if (k < n / 2) k = n; out.push(r.slice(0, k)); r = r.slice(k).trim(); } if (r) out.push(r); return out; }
-  const MAIL_SYS = 'Rewrite what the user gives you as a professional, polite e-mail in clear English, whatever language they wrote in. Keep every name, date, amount and fact exactly; never invent any. Reply with only the e-mail: first line "Subject: ...", a blank line, then the greeting, the body and "Regards," with the name only if the user gave one. No notes, no markdown.';
-  async function mailDraft(text, say) {
-    if (!text) return say('✉️ */email* ke baad likho ki mail me kya kehna hai.\nJaise: */email boss ko bolna hai ki kal 2 ghante late aaunga*');
-    try {
-      const tok = await AI_TOK.get(); if (!tok) return say('❌ AI abhi set nahi hai. Admin *help* > VCS AI me Puter token daale.');
-      for (const part of aiChunks(await aiAsk(tok, [{ role: 'user', content: text }], MAIL_SYS))) await say(part);
-    } catch (e) { return say('❌ Mail nahi bana paya: ' + botErr(e)); }
-  }
-  /* ---------- AI token counter (Server Room): calls and tokens per AI + feature, month wise, last 6 months. Only numbers are stored. ---------- */
-  const AIU_KEY = 'AI_USAGE';
-  const aiuRead = () => { let d = null; try { d = JSON.parse(PROPS().getProperty(AIU_KEY) || 'null'); } catch (e) {} return d && d.months ? d : { since: botToday().y + '', months: {}, at: Date.now() }; };
-  const num0 = v => Math.min(Math.max(0, Math.round(Number(v) || 0)), 5000000);
-  function aiNote(key, tin, tout, est) {
-    return withWb(() => {
-      const d = aiuRead(), m = new Date(Date.now() + 19800000).toISOString().slice(0, 7), mm = d.months[m] || (d.months[m] = {}), x = mm[key] || (mm[key] = { c: 0, i: 0, o: 0, e: 0 });
-      x.c++; x.i += num0(tin); x.o += num0(tout); if (est) x.e++;
-      Object.keys(d.months).sort().slice(0, -6).forEach(k => { delete d.months[k]; });
-      PROPS().setProperty(AIU_KEY, JSON.stringify(d)); return true;
-    }).catch(e => warn('AI usage count', e && e.message));
-  }
-  function aiTokens(u, inChars, outText) {                               // exact numbers when the AI sends them, else about 4 letters = 1 token
-    const list = Array.isArray(u) ? u : null, pick = (...k) => { for (const n of k) { const v = list ? (list.find(y => y && y.type === n) || {}).amount : (u || {})[n]; if (Number(v) > 0) return Number(v); } return 0; };
-    const i = pick('input_tokens', 'prompt_tokens', 'promptTokenCount', 'prompt'), o2 = pick('output_tokens', 'completion_tokens', 'candidatesTokenCount', 'completion') + pick('thoughtsTokenCount');
-    return i || o2 ? [i, o2, false] : [Math.ceil(inChars / 4), Math.ceil(String(outText || '').length / 4), true];
-  }
-  async function aiUsage() {
-    const d = await withWb(() => aiuRead()); let puter = null, perr = '';
-    try {
-      const tok = await AI_TOK.get();
-      if (!tok) perr = 'Puter token set nahi hai.';
-      else {
-        const r = await Promise.race([aiClient(tok).auth.getMonthlyUsage(), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 15000))]);
-        const al = r && r.allowanceInfo; if (al) puter = { total: Number(al.monthUsageAllowance) || 0, left: Number(al.remaining) || 0 }; else perr = 'Puter ne usage nahi bheja.';
-      }
-    } catch (e) { perr = 'Puter se usage nahi mila: ' + botErr(e); }
-    return { ok: true, months: d.months, puter, perr, month: new Date(Date.now() + 19800000).toISOString().slice(0, 7) };
-  }
-  async function aiAsk(tok, hist, sys) {
-    const pu = aiClient(tok), msgs = [{ role: 'system', content: sys || AI_SYS }].concat(hist.slice(-12));
+  async function aiAsk(tok, hist) {
+    const pu = aiClient(tok), msgs = [{ role: 'system', content: AI_SYS }].concat(hist.slice(-12));
     const call = mdl => Promise.race([pu.ai.chat(msgs, { model: mdl }), new Promise((_, no) => setTimeout(() => no(new Error('60 second me jawab nahi aaya')), 60000))]);
     let r; try { r = await call(AI_MODEL()); } catch (e) { if (AI_MODEL() !== 'claude-haiku-4-5' && /model not found/i.test(String((e && e.message) || e))) r = await call('claude-haiku-4-5'); else throw e; }   // wrong / retired model id -> fall back to haiku
     const m = (r && r.message) || r; let out = typeof m === 'string' ? m : Array.isArray(m && m.content) ? m.content.map(b => (b && b.text) || '').join('') : String((m && m.content) || (r && r.text) || '');
-    const tk = aiTokens(r && (r.usage || (r.message && r.message.usage)), msgs.reduce((n, x) => n + String(x.content || '').length, 0), out);
-    aiNote(sys === MAIL_SYS ? 'Puter · /email' : 'Puter · WhatsApp VCS AI', tk[0], tk[1], tk[2]);
     out = aiClean(out); if (!out) throw new Error('AI ne khali jawab bheja');
     return out;
   }
@@ -1263,7 +1219,6 @@ module.exports = function makeWhatsApp(o) {
         method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: String(mime || 'audio/ogg').split(';')[0], data: buf.toString('base64') } }, { text: VOX_PROMPT }] }] }) });
       const j = await r.json().catch(() => null);
-      if (r.ok) { const tk = aiTokens(j && j.usageMetadata, buf.length / 100, ''); aiNote('Gemini · voice note', tk[0], tk[1], tk[2]); }
       if (r.ok) return ((((j && j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.thought ? '' : x.text || '').join('').replace(/\s+/g, ' ').replace(/^["' ]+|["' .!?,]+$/g, '').slice(0, 500);
       err = (j && j.error && j.error.message) || ('HTTP ' + r.status);
       if (r.status !== 404) break;                                       // only a retired / unknown model id is worth trying the next one
@@ -1282,7 +1237,6 @@ module.exports = function makeWhatsApp(o) {
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: String(mime || 'image/jpeg').split(';')[0], data: buf.toString('base64') } }, { text: SHOT_PROMPT }] }] }) });
       const j = await r.json().catch(() => null);
       if (r.ok) {
-        { const tk = aiTokens(j && j.usageMetadata, 1200, ''); aiNote('Gemini · payment screenshot', tk[0], tk[1], tk[2]); }
         const t = ((((j && j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.thought ? '' : x.text || '').join(' '), jm = /\{[\s\S]*\}/.exec(t);
         let o = {}; try { o = JSON.parse(jm ? jm[0] : '{}'); } catch (e) {}
         const ref = String(o.ref || '').replace(/\D/g, ''), amount = Number(o.amount) || 0;
@@ -1584,7 +1538,7 @@ module.exports = function makeWhatsApp(o) {
       if (acc0 === 'ADMIN' && typeof deployFiles === 'function') opts.push(['vzip', 'VCS ZIP (website update — ZIP file upload)']);
       if (acc0 === 'ADMIN' && typeof deployFiles === 'function') opts.push(['vyml', 'VCS YML (APK build file — .github/workflows update)']);
       if (acc0 === 'ADMIN' && typeof srcZip === 'function') opts.push(['src', 'VCS Source Code (download ZIP)']);
-      if (acc0 === 'ADMIN' && await isAdminNum(num)) opts.push(['req', 'Pending requests (delete / payment) — approve / deny']);
+      if (acc0 === 'ADMIN') opts.push(['req', 'Pending requests (delete / payment) — approve / deny']);
       if (acc0 === 'ADMIN' && globalThis.WA_TOOLS_) opts.push(['tst', 'Status (Server, Sheets, Translation, Drive, WhatsApp, GitHub — kaun chal raha hai)']);
       if (acc0 === 'ADMIN' && globalThis.WA_APK_) opts.push(['apk', 'APK (Android app banao / download karo)']);
       opts.push(['trn', 'Train Tracking (PNR / train number — abhi kahan hai, kitne km baaki)']);
@@ -1603,8 +1557,6 @@ module.exports = function makeWhatsApp(o) {
     };
     { const cu = await botGet(), bu = bindOf(s, cu, num); if (bu.unl) return unlStep(s, jid, low, t, num, cur, say); }   // number added as "New user": only Login / Create account
     if (BOT_HI.test(low)) return menu();
-    { const em = /^\s*\/e?mail\b([\s\S]*)$/i.exec(t);                    // "/email <anything, any language>" -> the same thing as a professional English e-mail
-      if (em) return mailDraft(em[1].trim().slice(0, 4000), say); }
     { const vk = /^voice key\s+(\S{20,})$/i.exec(t);                      // main admin: save the voice (Gemini) key once
       if (vk) { const b = bindOf(s, await botGet(), num); if ((b.acc || 'ADMIN') !== 'ADMIN') return say('❌ Ye sirf admin ke liye hai.');
         try { await VOX_KEY.set(vk[1]); } catch (e) { return say('❌ Key save nahi hui: ' + botErr(e)); }
@@ -1876,7 +1828,7 @@ module.exports = function makeWhatsApp(o) {
         } catch (e) { return say('❌ Source code nahi mila: ' + botErr(e)); }
       }
       if (key === 'req') {                                              // admin only: every pending delete / payment request, pick one, then Approve or Deny
-        if (acc !== 'ADMIN' || !(await isAdminNum(num))) return say('❌ Ye option sirf main admin ke number ke liye hai.');
+        if (acc !== 'ADMIN') return say('❌ Ye option sirf main admin ke number ke liye hai.');
         let list; try { list = await withWb(() => aprPending()); } catch (e) { return stop(e, ''); }
         if (!list.length) { botState.delete(jid); return say('✅ Abhi koi pending request nahi hai.\n\n_Dobara kuch karna ho to *help* bhejo._'); }
         const shown = list.slice(0, 20); cur.list = shown.map(x => ({ k: x.k, id: x.id })); cur.step = 'reqPick';
@@ -1914,7 +1866,6 @@ module.exports = function makeWhatsApp(o) {
       }
       return again();
     }
-    if ((cur.step === 'reqPick' || cur.step === 'reqAct') && !(await isAdminNum(num))) { botState.delete(jid); return say('❌ Ye option sirf admin ke liye hai.'); }
     if (cur.step === 'reqPick') {
       const it = /^\d+$/.test(low) ? (cur.list || [])[Number(low) - 1] : null; if (!it) return again();
       let full; try { full = (await withWb(() => aprPending())).find(x => x.k === it.k && x.id === it.id); } catch (e) { return stop(e, ''); }
@@ -2131,8 +2082,8 @@ module.exports = function makeWhatsApp(o) {
         const k1 = kindText(wm.message), t1 = k1 && k1.kind === 'text' ? (k1.text || '') : '';
         if (t1 && s.botTxt && s.botTxt.has(t1)) return;                 // same words as a message the bot itself sent = its own echo
         if (tsOf(wm.messageTimestamp) < (s.openAt || 0) - 2000 && !(/^help$/i.test(t1.trim()) && Date.now() - tsOf(wm.messageTimestamp) < 900000)) return;   // sent before this connection opened (re-delivered after a restart / deploy) - never answer old ones
-        if (!(k1 && (k1.kind === 'voice' || (k1.kind === 'text' && (t1.length <= 300 || /^\s*\/e?mail\b/i.test(t1)))))) return;   // only short typed text or a voice note
-        if (!botState.has(jid) && !(k1.kind === 'voice' || /^help$/i.test(t1.trim()) || /^voice key\s+\S{20,}$/i.test(t1.trim()) || /^\/e?mail\b/i.test(t1.trim()))) return;   // no menu open: only the word "help" starts it
+        if (!(k1 && (k1.kind === 'voice' || (k1.kind === 'text' && t1.length <= 300)))) return;   // only short typed text or a voice note
+        if (!botState.has(jid) && !(k1.kind === 'voice' || /^help$/i.test(t1.trim()) || /^voice key\s+\S{20,}$/i.test(t1.trim()))) return;   // no menu open: only the word "help" starts it
       }
       const kh = kindText(wm.message), isHelp = !!kh && /^help$/i.test(String(kh.text || '').trim());
     if (Date.now() - tsOf(wm.messageTimestamp) > (isHelp ? 900000 : 120000)) return;   // old message - never answer those ("help" sent while the server was waking still gets the menu)
@@ -2352,6 +2303,27 @@ module.exports = function makeWhatsApp(o) {
     process.on('unhandledRejection', e => console.warn('Ignored background error:', String((e && e.stack) || e).slice(0, 500)));
   }
 
+  /* ---------- every NSE share (Angel One's public instrument file, no login). Read piece by piece: the file is big. ---------- */
+  let shares = null, sharesAt = 0, sharesJob = null;
+  function stockList() {
+    if (shares && Date.now() - sharesAt < 86400e3) return shares;
+    return sharesJob || (sharesJob = (async () => {
+      const r = await fetch('https://margincalculator.angelbroking.com/OpenAPI_File/files/OpenAPIScripMaster.json', { signal: AbortSignal.timeout(90000) });
+      if (!r.ok) fail('Could not load the stock list. Try again later.');
+      const dec = new TextDecoder(), out = []; let buf = '';
+      for await (const chunk of r.body) {
+        const parts = (buf + dec.decode(chunk, { stream: true })).split('}'); buf = parts.pop();
+        for (const p of parts) {
+          if (!/"exch_seg"\s*:\s*"NSE"/.test(p)) continue;
+          const sym = /"symbol"\s*:\s*"([^"]+)-EQ"/.exec(p), name = /"name"\s*:\s*"([^"]*)"/.exec(p);
+          if (sym) out.push([sym[1], name ? name[1] : '']);
+        }
+      }
+      if (!out.length) fail('The stock list came back empty. Try again later.');
+      shares = out.sort((x, y) => x[0] < y[0] ? -1 : 1); sharesAt = Date.now(); return shares;
+    })().finally(() => { sharesJob = null; }));
+  }
+
   /* ---------- Server Room: the files this server is really running, their sizes and who uses whom ---------- */
   function serverScan() {
     const fs = require('fs'), path = require('path'), files = [], text = {};
@@ -2439,12 +2411,7 @@ module.exports = function makeWhatsApp(o) {
   async function route(req) {
     const a = req.action, owner = authUid(req.token);
     if (a === 'serverRoom') { if (owner !== 'ADMIN') fail('Only the main admin can open the Server Room.'); return serverScan(); }
-    if (a === 'aiUse') {                                                  // the website's AI tab reports its own calls (numbers only, never the text)
-      const who = { puter: 'Puter', anthropic: 'Claude key', openai: 'OpenAI', gemini: 'Gemini', freemodel: 'FreeModel', custom: 'Custom key' }[req.provider];
-      if (who) await aiNote(who + ' · website AI', req.tin, req.tout, req.est === true);
-      return { ok: true };
-    }
-    if (a === 'aiUsage') { if (owner !== 'ADMIN') fail('Only the main admin can see AI usage.'); return aiUsage(); }
+    if (a === 'stockList') return { ok: true, items: await stockList() };
     // extra sender numbers (main admin only): slot 2 and 3 are separate WhatsApp logins
     const slot = owner === 'ADMIN' && ['waStatus', 'waPair', 'waLogout', 'waContacts'].includes(a) ? Number(req.slot) || 1 : 1;
     const uid = sid(owner, slot), s = st(uid);

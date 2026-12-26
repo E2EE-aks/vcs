@@ -12,7 +12,7 @@ const EK = 'att_tracker_emp';
 
 const isPhone = () => window.matchMedia('(max-width:640px)').matches;
 function defaultWf(){ return { date:'', month:'all', q:'', only:isPhone() }; }
-const S = { token:null, d:null, view:'profile', month:new Date().getMonth()+1, exp:{month:'all', cat:'all', q:'', tab:'tx', acc:'ME', lgFrom:'', lgTo:''}, setup:false,
+const S = { token:null, d:null, view:'dashboard', month:new Date().getMonth()+1, exp:{month:'all', cat:'all', q:'', tab:'tx', acc:'ME', lgFrom:'', lgTo:''}, setup:false,
   wy:new Date().getFullYear(), wcm:new Date().getMonth()+1, wf:defaultWf(), wAdd:{}, wEdit:null, wDraft:{}, wBusy:false, emp:null, me:null, as:null, users:null, logs:null, lf:{ u:'all', r:'all', q:'' }, photos:null, acts:null, af:{ u:'all', q:'' }, tt:{ date:'' }, pw:{ q:'' }, link:{ q:'', type:'all' }, lic:{ q:'' }, groups:null, sig:'' };
 
 const LV = { rows:new Map(), cli:new Map(), hist:[], dest:{}, stats:null, hello:null, conn:'off', since:0, retry:0, cn:0, f:{ q:'', mode:'all', poll:false }, open:new Set(), paused:false, ctl:null, rt:null, tick:null, dt:null, err:'', hcAt:0, c0:0, fatal:false };
@@ -924,14 +924,14 @@ function applyAccess(){
   const hide = (v, h) => { const b = document.querySelector(`#nav [data-v="${v}"]`); if (b) b.classList.toggle('hidden', h); };
   DNSHID.forEach(v => { const b = document.querySelector(`#nav [data-v="${v}"]`); if (b) b.classList.remove('hidden'); }); DNSHID = [];   // DNS lock: start clean, re-lock below
   const chatOnly = ['att','exp','work','pw','link','lic','vcs','rack','tt'].every(k => p[k] === 'none') && !isAdmin();
-  hide('dashboard', true);   // Dashboard + Panel removed; Profile is the home screen
+  hide('dashboard', chatOnly);
   hide('attendance', p.att === 'none'); hide('expenses', p.exp === 'none'); hide('work', p.work === 'none'); hide('timetable', p.tt === 'none'); hide('passwords', p.pw === 'none'); hide('links', p.link === 'none'); hide('lic', p.lic === 'none'); hide('vcs', p.vcs === 'none'); hide('rack', p.rack === 'none'); hide('logins', !isAdmin()); hide('deploy', !(S.me && S.me.primary)); hide('version', true); hide('updates', !!(S.me && S.me.primary)); hide('pay', !(S.me && S.me.primary));
   if (!DNSOK.ok) DNSG.views.forEach(v => { if (dnsGated(v)){ hide(v, true); DNSHID.push(v); } });   // DNS lock: hidden until the DNS is proven
   if ((dnsGated(S.view) && !DNSOK.ok) || (SECT[S.view] && p[SECT[S.view]] === 'none') || (S.view === 'logins' && !isAdmin()) || (S.view === 'deploy' && !(S.me && S.me.primary)) || (S.view === 'version' && !(S.me && S.me.primary)) || (S.view === 'pay' && !(S.me && S.me.primary))) S.view = chatOnly ? 'chat' : 'dashboard';
   try { if (S.me && S.me.primary && (S.view === 'version' || S.view === 'updates')){ DEP.tab = S.view; S.view = 'deploy'; } } catch(e){}   // Version + Updates live inside Deploy for the main admin
   try { if (S.me && S.me.primary && localStorage.getItem('ks_apk_chain')) akcResume(); } catch(e){}
   if (S.view === 'livechat' && !(S.me && S.me.primary)) S.view = chatOnly ? 'chat' : 'dashboard';
-  if (S.view === 'dashboard' || S.view === 'panel') S.view = chatOnly ? 'chat' : 'profile';
+  if (chatOnly && S.view === 'dashboard') S.view = 'chat';
 }
 /* view-only users: take the edit controls off the screen (the server blocks edits anyway) */
 function applyRO(v){
@@ -990,7 +990,7 @@ async function loadLogs(){
   if (!isAdmin()) return;
   try { S.logs = (await api('loginLog', { limit:300 })).logs; } catch(e){ S.logs = S.logs || []; }
   try { S.photos = (await api('loginPhotos', { limit:150 })).photos; } catch(e){ S.photos = S.photos || []; }
-  if (S.view === 'logins' || (S.view === 'profile' && !S.setSec && !S.as && !typing())) render();
+  if (S.view === 'logins' || (S.view === 'dashboard' && !S.as)) render();
 }
 async function loadActivity(){
   if (!(S.me && S.me.actLog && isAdmin())) return;    // the log is admin-only (the main admin can open it for users)
@@ -2885,14 +2885,13 @@ function startPay(){
 }
 function render(){
   if (!S.d) return;
-  if (S.view === 'dashboard' || S.view === 'panel') S.view = 'profile';
   const v = $('#view');
   updateEmpSel(); updateAsSel();
   let html = ({dashboard:vDashboard, attendance:vAttendance, expenses:vExpenses, work:vWork, timetable:vTimetable, chat:vChat, passwords:vPasswords, links:vLinks, lic:vLic, vcs:vVcs, rack:vRack, logins:vLogins, pay:vPay, deploy:vDeploy, updates:vUpdates, version:vVersion, config:vConfig, mail:vMail, telegram:(typeof vTelegram === 'function' ? vTelegram : () => ''), whatsapp:(typeof vWhatsapp === 'function' ? vWhatsapp : () => ''), youtube:(typeof vYoutube === 'function' ? vYoutube : () => ''), websites:(typeof vWebsites === 'function' ? vWebsites : () => ''), stocks:(typeof vStocks === 'function' ? vStocks : () => ''), pic2pdf:(typeof vPic2pdf === 'function' ? vPic2pdf : () => ''), pdf2pics:(typeof vPdf2pics === 'function' ? vPdf2pics : () => ''), ftp:(typeof vFtp === 'function' ? vFtp : () => ''), statuses:(typeof vStatuses === 'function' ? vStatuses : () => ''), themetab:(typeof vThemetab === 'function' ? vThemetab : () => ''), aitab:(typeof vAitab === 'function' ? vAitab : () => ''), ytdl:(typeof vYtdl === 'function' ? vYtdl : () => ''), settings:vSettings, profile:vProfile, livechat:vLiveChat})[S.view]();
   if (S.view === 'attendance') html += statusCardHtml();
   if (S.view === 'attendance' && window.attRemCard) html += attRemCard();
   if (S.view === 'attendance' && window.geoAttCard) html += geoAttCard();
-  if (S.view === 'profile' && !S.setSec && !S.as){ if (isAdmin()) html += recentLoginsCard(); }   // Recent logins live on Profile
+    if (S.view === 'dashboard' && isAdmin() && !S.as) html += recentLoginsCard();
   v.innerHTML = banner() + ((S.view === 'dashboard' || S.view === 'profile') ? tmpCountdownHtml() + payCountdownHtml() : '') + html;
   applyRO(v);
   startTmp(); startPay(); startLic();
@@ -4095,11 +4094,8 @@ function rackHay(n, v){          // only what you typed (+ rack number and row n
   const I = rackInfo(n), nn = I.num;
   return (nn + ' ' + I.side + ' ' + Object.keys(v).map(r => { const o = v[r] || {}, vals = Object.keys(o).map(f => o[f]).filter(x => String(x || '').trim() !== ''); return vals.length ? r + ' ' + nn + r + ' ' + vals.join(' ') : ''; }).join(' ')).toLowerCase();
 }
-/* a number search matches the whole number only: "17" finds INS 17, not 170 or 217 */
-const rackRowHasNum = (o, q) => Object.keys(o || {}).some(f => String(o[f] || '').split(/\D+/).includes(q));
-function rackSummaryHtml(n, fields, q){
-  const v = rackVals(n); let rows = [...rackRowsOf(n), ...Object.keys(v).filter(r => !rackRowsOf(n).includes(r))];
-  if (/^\d+$/.test(q || '')) rows = rows.filter(r => rackRowHasNum(v[r], q));      // number search: show only the rows that have it
+function rackSummaryHtml(n, fields){
+  const v = rackVals(n), rows = [...rackRowsOf(n), ...Object.keys(v).filter(r => !rackRowsOf(n).includes(r))];
   const parts = rows.map(r => { const o = v[r] || {}, bits = fields.filter(f => String(o[f] || '').trim() !== '').map(f => `<span class="rk-bit"><i>${esc(f)}</i> ${esc(o[f])}</span>`).join('');
     return bits ? `<div class="rk-sumrow"><b>${esc(rackName(n))} · ${esc(String(r).toUpperCase())}</b>${bits}</div>` : ''; }).join('');
   return parts || '<div class="rk-empty">Nothing filled yet</div>';
@@ -4109,17 +4105,16 @@ function vRack(){
   let filled = 0; RACK_LIST.forEach(n => { if (rackFilled(n)) filled++; });
   const stats = `<div class="rk-stats"><div><b>${RACK_LIST.length}</b><span>Racks (Left, Right, Front)</span></div><div><b>${filled}</b><span>Racks filled</span></div><div><b>${cfg.fields.length}</b><span>Fields per row</span></div></div>`;
   const bar = `<div class="card" style="margin-bottom:16px"><div class="actions">
-      <input class="input" id="rkq" style="flex:1;min-width:200px" placeholder="🔍 Number ya item likho (INS no., scheme…)" value="${esc(R.q)}" oninput="rackSearch(this.value)">
+      <input class="input" id="rkq" style="flex:1;min-width:200px" placeholder="🔍 Search anything you filled — item, INS no., scheme, 12b …" value="${esc(R.q)}" oninput="rackSearch(this.value)">
       <button class="btn soft" onclick="rackCalc()">🧮 Calculator</button>
       <button class="btn soft" onclick="rackPdf()">⬇ PDF</button>
       ${ro ? '' : `<button class="btn ghost" onclick="rackFieldsEdit()">✏️ Customize fields</button><button class="btn ghost" onclick="rackRowsEdit()">☰ Customize rows</button>`}</div></div>`;
   let body;
   if (q){
-    const hits = []; const isNum = /^\d+$/.test(q);
-    RACK_LIST.forEach(n => { const v = rackVals(n); if (isNum ? Object.keys(v).some(r => rackRowHasNum(v[r], q)) : rackHay(n, v).includes(q)) hits.push(n); });
-    hits.sort((a, b) => a - b);
+    const hits = []; RACK_LIST.forEach(n => { if (rackHay(n, rackVals(n)).includes(q)) hits.push(n); });
+    hits.sort((a, b) => (String(rackInfo(b).num) === q) - (String(rackInfo(a).num) === q) || a - b);
     body = `<div class="card"><h3>Search results <span class="muted" style="font-weight:500;font-size:calc(12.5px*var(--fs))">· ${hits.length} rack${hits.length === 1 ? '' : 's'}</span></h3>
-      ${hits.length ? hits.map(n => `<div class="rk-hit" onclick="rackOpen(${n})" role="button" tabindex="0"><div class="rk-hit-h"><span class="rk-loc" style="margin:0">${esc(rackName(n))}</span><span class="muted">Open ›</span></div>${rackSummaryHtml(n, cfg.fields, q)}</div>`).join('') : '<div class="empty-state">Nothing found in any rack.</div>'}</div>`;
+      ${hits.length ? hits.map(n => `<div class="rk-hit" onclick="rackOpen(${n})" role="button" tabindex="0"><div class="rk-hit-h"><span class="rk-loc" style="margin:0">${esc(rackName(n))}</span><span class="muted">Open ›</span></div>${rackSummaryHtml(n, cfg.fields)}</div>`).join('') : '<div class="empty-state">Nothing found in any rack.</div>'}</div>`;
   } else {
     const sideHtml = sd => `<div class="rk-side"><h4>${esc(sd.name)} <span class="muted">· ${sd.nums.length} racks</span></h4><div class="rk-cal">${sd.nums.map(k => { const n = sd.base + k;
       return `<button type="button" class="rk-day ${rackFilled(n) ? 'has' : ''}" onclick="rackOpen(${n})" aria-label="${esc(rackName(n))}">${k}</button>`; }).join('')}</div></div>`;
@@ -4397,10 +4392,9 @@ function licNextRenewal(x){
   const anchor = x.dueDate || x.startDate, step = LIC_FREQ_MONTHS[x.freq];
   if (!anchor || (!step && !x.dueDate)) return '';
   const today = licToday();
-  const paid = x.paid || [], done = d => paid.includes(d.slice(0, 7));   // a month marked Paid is skipped
   let due = anchor;
-  if (step){ for (let k = 1; (due < today || done(due)) && k < 2400; k++) due = licAddMonths(anchor, k * step); }   // from the anchor each time: no day drift
-  else if (due < today || done(due)) return '';
+  if (step){ for (let k = 1; due < today && k < 2400; k++) due = licAddMonths(anchor, k * step); }   // from the anchor each time: no day drift
+  else if (due < today) return '';
   if (x.endDate && due > x.endDate) return '';     // policy term is already over — nothing left to renew
   return due;
 }
@@ -4411,33 +4405,6 @@ function licRenewInfo(x){
   const days = licDayDiff(licToday(), due);
   const text = days === 0 ? '⚠ Due today' : days === 1 ? 'Due tomorrow' : days <= 30 ? days + ' days left' : licSpan(licToday(), due) + ' left';
   return { text, cls: days <= 7 ? 'bad' : days <= 30 ? 'warn' : 'good', due, days };
-}
-/* this year's premium dates of a policy (plus next year's when it is within a month), for the Paid / Unpaid list */
-function licDues(x){
-  const anchor = x.dueDate || x.startDate, step = LIC_FREQ_MONTHS[x.freq], today = licToday(), year = today.slice(0, 4), out = [];
-  if (!anchor || !step) return out;
-  for (let k = 0; k < 2400; k++){
-    const d = licAddMonths(anchor, k * step);
-    if (!d || (x.endDate && d > x.endDate)) break;
-    if (d.slice(0, 4) < year) continue;
-    if (d.slice(0, 4) > year && out.length && licDayDiff(today, d) > 31) break;
-    out.push(d);
-  }
-  return out;
-}
-function licDuesHtml(x){
-  const dues = licDues(x); if (!dues.length) return '';
-  const paid = x.paid || [], id = esc(x.id);
-  return `<div class="lic-sec">Paid / Unpaid</div>` + dues.map(d => {
-    const m = d.slice(0, 7), on = paid.includes(m);
-    const b = (val, label, color) => `<button type="button" class="btn ghost" style="padding:6px 12px${on === val ? `;background:${color};border-color:${color};color:#fff` : ''}" onclick="licPaidSet('${id}','${m}',${val})">${label}</button>`;
-    return `<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><b style="flex:1">${licDateFmt(d)}</b>${b(true, 'Paid', '#16a34a')}${b(false, 'Unpaid', '#dc2626')}</div>`;
-  }).join('');
-}
-async function licPaidSet(id, month, paid){ if (!can('lic')) return deny();
-  const x = (S.d.lic || []).find(y => y.id === id); if (!x) return;
-  try{ const r = await api('setLicPaid', { id, month, paid }); x.paid = r.paid; render(); toast(paid ? 'Paid — is month ka reminder band' : 'Unpaid — reminder aayega'); }
-  catch(e){ handleErr(e); }
 }
 /* one reminder toast per sign-in when a premium falls due within the next 7 days */
 function licAlert(){
@@ -4545,7 +4512,6 @@ function licListHtml(){
           ${f('Pay per year', licYearly(x) ? `${esc(licYearlyTxt(x))} <span class="lic-sub">${LIC_PER_YEAR[x.freq]} × ${licAmt(x.amount)}</span>` : esc(licYearlyTxt(x)))}
           ${f('Next renewal', rn.due ? `${licDateFmt(rn.due)} <span class="lic-rn ${rn.cls}" data-lic-id="${id}">${esc(rn.text)}</span>` : dash)}
         </div>
-        ${licDuesHtml(x)}
         ${more ? `<div class="lic-sec">More details</div><div class="lic-more">${more}</div>` : ''}
         <div class="lic-act"><button class="btn soft" onclick="licCopy('${id}')" title="Copy all of this customer's data">📋 Copy</button><button class="btn ghost" onclick="licForm('${id}')">✏️ Edit</button><button class="btn ghost lic-del" onclick="licDel('${id}')" title="${isAdmin() ? 'Delete' : 'The admin must approve'}">${isAdmin() ? '🗑 Delete' : '📨 Request'}</button></div>
       </div></details>`;
@@ -5339,6 +5305,7 @@ function settingsHub(grid, groups = SET_GROUPS, tg = false){
     const left = Object.keys(found).filter(k => !used.has(k) && setHere(k));
     return head + `<div class="set-search tg-search"><span aria-hidden="true">🔍</span><input id="setQ" type="search" class="input" placeholder="Search settings…" autocomplete="off" oninput="setFilter(this.value)"></div>` + cards + movedHtml +
       (S.me && S.me.primary ? `<section class="tg-grp"><div class="tg-gl">Deploy &amp; alerts</div><div class="tg-card">${Object.keys(DEPX).map(k => `<button type="button" class="tg-item" data-q="${esc((DEPX[k][1] + ' ' + DEPX[k][2]).toLowerCase())}" onclick="depOpen('${k}')"><span class="tg-ic" style="--c:#6366f1">${DEPX[k][0]}</span><span class="tg-tx"><b>${esc(DEPX[k][1])}</b><small>${esc(DEPX[k][2])}</small></span></button>`).join('')}</div></section>` : '') +
+      `<section class="tg-grp"><div class="tg-gl">Market</div><div class="tg-card"><button type="button" class="tg-item" data-q="stock share market nse" onclick="stockListOpen()"><span class="tg-ic" style="--c:#16a34a">📈</span><span class="tg-tx"><b>Stock</b><small>All NSE stocks, price, WhatsApp alert</small></span></button></div></section>` +
       (S.me && S.me.primary ? `<section class="tg-grp"><div class="tg-gl">Server</div><div class="tg-card"><button type="button" class="tg-item" data-q="vcs server room size files" onclick="srvRoomOpen()"><span class="tg-ic" style="--c:#111827">🏢</span><span class="tg-tx"><b>VCS Server Room</b><small>Feature size, files, connections</small></span></button></div></section>` : '') +
       (S.me && S.me.primary ? `<section class="tg-grp"><div class="tg-gl">User access</div><div class="tg-card"><button type="button" class="tg-item" data-q="function user access feature permission" onclick="fnOpen()"><span class="tg-ic" style="--c:#0ea5e9">🧩</span><span class="tg-tx"><b>Function</b><small>Kis user ko kaun sa feature</small></span></button></div></section>` : '') +
       (S.me && S.me.primary ? `<section class="tg-grp"><div class="tg-gl">Flow</div><div class="tg-card"><button type="button" class="tg-item" data-q="flow task whatsapp alert reminder daily weekly" onclick="flowOpen()"><span class="tg-ic" style="--c:#25d366">🔁</span><span class="tg-tx"><b>Flow</b><small>Task ka WhatsApp alert, complete hone tak</small></span></button><button type="button" class="tg-item" data-q="automation fix kharcha rent emi website down alert" onclick="autoOpen()"><span class="tg-ic" style="--c:#f59e0b">⚡</span><span class="tg-tx"><b>Automation</b><small>Fix kharche aur website down alert</small></span></button><button type="button" class="tg-item" data-q="metro rithala station vibration red line travel" onclick="metroOpen()"><span class="tg-ic" style="--c:#dc2626">🚇</span><span class="tg-tx"><b>Metro</b><small>Station aane se pehle vibration</small></span></button></div></section>` : '') +
