@@ -4095,8 +4095,11 @@ function rackHay(n, v){          // only what you typed (+ rack number and row n
   const I = rackInfo(n), nn = I.num;
   return (nn + ' ' + I.side + ' ' + Object.keys(v).map(r => { const o = v[r] || {}, vals = Object.keys(o).map(f => o[f]).filter(x => String(x || '').trim() !== ''); return vals.length ? r + ' ' + nn + r + ' ' + vals.join(' ') : ''; }).join(' ')).toLowerCase();
 }
-function rackSummaryHtml(n, fields){
-  const v = rackVals(n), rows = [...rackRowsOf(n), ...Object.keys(v).filter(r => !rackRowsOf(n).includes(r))];
+/* a number search matches the whole number only: "17" finds INS 17, not 170 or 217 */
+const rackRowHasNum = (o, q) => Object.keys(o || {}).some(f => String(o[f] || '').split(/\D+/).includes(q));
+function rackSummaryHtml(n, fields, q){
+  const v = rackVals(n); let rows = [...rackRowsOf(n), ...Object.keys(v).filter(r => !rackRowsOf(n).includes(r))];
+  if (/^\d+$/.test(q || '')) rows = rows.filter(r => rackRowHasNum(v[r], q));      // number search: show only the rows that have it
   const parts = rows.map(r => { const o = v[r] || {}, bits = fields.filter(f => String(o[f] || '').trim() !== '').map(f => `<span class="rk-bit"><i>${esc(f)}</i> ${esc(o[f])}</span>`).join('');
     return bits ? `<div class="rk-sumrow"><b>${esc(rackName(n))} · ${esc(String(r).toUpperCase())}</b>${bits}</div>` : ''; }).join('');
   return parts || '<div class="rk-empty">Nothing filled yet</div>';
@@ -4106,16 +4109,17 @@ function vRack(){
   let filled = 0; RACK_LIST.forEach(n => { if (rackFilled(n)) filled++; });
   const stats = `<div class="rk-stats"><div><b>${RACK_LIST.length}</b><span>Racks (Left, Right, Front)</span></div><div><b>${filled}</b><span>Racks filled</span></div><div><b>${cfg.fields.length}</b><span>Fields per row</span></div></div>`;
   const bar = `<div class="card" style="margin-bottom:16px"><div class="actions">
-      <input class="input" id="rkq" style="flex:1;min-width:200px" placeholder="🔍 Search anything you filled — item, INS no., scheme, 12b …" value="${esc(R.q)}" oninput="rackSearch(this.value)">
+      <input class="input" id="rkq" style="flex:1;min-width:200px" placeholder="🔍 Number ya item likho (INS no., scheme…)" value="${esc(R.q)}" oninput="rackSearch(this.value)">
       <button class="btn soft" onclick="rackCalc()">🧮 Calculator</button>
       <button class="btn soft" onclick="rackPdf()">⬇ PDF</button>
       ${ro ? '' : `<button class="btn ghost" onclick="rackFieldsEdit()">✏️ Customize fields</button><button class="btn ghost" onclick="rackRowsEdit()">☰ Customize rows</button>`}</div></div>`;
   let body;
   if (q){
-    const hits = []; RACK_LIST.forEach(n => { if (rackHay(n, rackVals(n)).includes(q)) hits.push(n); });
-    hits.sort((a, b) => (String(rackInfo(b).num) === q) - (String(rackInfo(a).num) === q) || a - b);
+    const hits = []; const isNum = /^\d+$/.test(q);
+    RACK_LIST.forEach(n => { const v = rackVals(n); if (isNum ? Object.keys(v).some(r => rackRowHasNum(v[r], q)) : rackHay(n, v).includes(q)) hits.push(n); });
+    hits.sort((a, b) => a - b);
     body = `<div class="card"><h3>Search results <span class="muted" style="font-weight:500;font-size:calc(12.5px*var(--fs))">· ${hits.length} rack${hits.length === 1 ? '' : 's'}</span></h3>
-      ${hits.length ? hits.map(n => `<div class="rk-hit" onclick="rackOpen(${n})" role="button" tabindex="0"><div class="rk-hit-h"><span class="rk-loc" style="margin:0">${esc(rackName(n))}</span><span class="muted">Open ›</span></div>${rackSummaryHtml(n, cfg.fields)}</div>`).join('') : '<div class="empty-state">Nothing found in any rack.</div>'}</div>`;
+      ${hits.length ? hits.map(n => `<div class="rk-hit" onclick="rackOpen(${n})" role="button" tabindex="0"><div class="rk-hit-h"><span class="rk-loc" style="margin:0">${esc(rackName(n))}</span><span class="muted">Open ›</span></div>${rackSummaryHtml(n, cfg.fields, q)}</div>`).join('') : '<div class="empty-state">Nothing found in any rack.</div>'}</div>`;
   } else {
     const sideHtml = sd => `<div class="rk-side"><h4>${esc(sd.name)} <span class="muted">· ${sd.nums.length} racks</span></h4><div class="rk-cal">${sd.nums.map(k => { const n = sd.base + k;
       return `<button type="button" class="rk-day ${rackFilled(n) ? 'has' : ''}" onclick="rackOpen(${n})" aria-label="${esc(rackName(n))}">${k}</button>`; }).join('')}</div></div>`;

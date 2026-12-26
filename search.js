@@ -121,7 +121,7 @@
   }
 
   /* pages ke apne search bar chhupe rehte hain; yahi ek bar unhe chalata hai. Modal ke andar wale picker (station, contact) waise hi hain. */
-  var PAGE_Q = '#verQ,input[placeholder="Search note…"],#wq,#pwq,#lnq,#rkq,#licq,#setQ,#mailQ,#chSearch,#hiQ,#trQ,#lvQ,#catQ,#gaQ,#scQ,#tgSearch,input[placeholder="Search in this table…"],#wkQ,#waSearch,#wsQ';
+  var PAGE_Q = '#verQ,input[placeholder="Search note…"],#wq,#pwq,#lnq,#licq,#setQ,#mailQ,#chSearch,#hiQ,#trQ,#lvQ,#catQ,#gaQ,#scQ,#tgSearch,input[placeholder="Search in this table…"],#wkQ,#waSearch,#wsQ';
   function onScreen(){ return [].filter.call(document.querySelectorAll(PAGE_Q), function(x){ var p = x.parentElement; return p && p.getClientRects().length > 0; }); }
   function setQ(x, v){
     x.value = v; x.dispatchEvent(new Event('input', { bubbles: true }));
