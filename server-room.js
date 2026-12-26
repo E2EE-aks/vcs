@@ -65,6 +65,20 @@
     up.disabled = mode() === 'packed';
     up.onclick = function(){ up.disabled = true; update(function(t){ st.textContent = t; }).catch(function(e){ st.textContent = '❌ ' + e.message; up.disabled = false; }); };
     var body = w.querySelector('#srB'), d;
+    var ai = document.createElement('div'); ai.className = 'card'; ai.style.margin = '10px 0'; ai.innerHTML = '<b>🤖 AI token usage</b><p class="muted">Aa raha hai…</p>';
+    body.parentNode.insertBefore(ai, body);
+    api('aiUsage').then(function(u){
+      var num = function(n){ return Number(n || 0).toLocaleString('en-IN'); };
+      var table = function(title, set){
+        var keys = Object.keys(set), tc = 0, tt = 0;
+        var rows = keys.map(function(k){ var x = set[k], t = x.i + x.o; tc += x.c; tt += t; return '<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)"><span><b>' + esc(k) + '</b><br><small class="muted">' + num(x.c) + ' baar · in ' + num(x.i) + ' · out ' + num(x.o) + '</small></span><b>' + (x.e ? '~' : '') + num(t) + '</b></div>'; }).join('');
+        return '<h4 style="margin:10px 0 2px">' + title + ' · ' + num(tt) + ' tokens · ' + num(tc) + ' baar</h4>' + (rows || '<p class="muted">Abhi koi AI use nahi hua.</p>');
+      };
+      var all = {}; Object.keys(u.months || {}).forEach(function(m){ Object.keys(u.months[m]).forEach(function(k){ var x = u.months[m][k], a = all[k] || (all[k] = { c:0, i:0, o:0, e:0 }); a.c += x.c; a.i += x.i; a.o += x.o; a.e += x.e; }); });
+      var usd = function(n){ return '$' + (n / 1e8).toFixed(2); };
+      var p = u.puter ? '<p>💳 <b>Puter is mahine:</b> ' + usd(u.puter.total - u.puter.left) + ' kharch · ' + usd(u.puter.left) + ' bacha (kul ' + usd(u.puter.total) + ')<br><small class="muted">WhatsApp wale Puter token ke account ka</small></p>' : '<p class="muted">💳 ' + esc(u.perr || '') + '</p>';
+      ai.innerHTML = '<b>🤖 AI token usage</b>' + p + table('Is mahine', (u.months || {})[u.month] || {}) + table('Pichhle 6 mahine', all) + '<p><small class="muted">Ginti is update ke baad se. ~ = andaza (AI ne exact number nahi bheja).</small></p>';
+    }).catch(function(e){ ai.innerHTML = '<b>🤖 AI token usage</b><p class="muted">' + esc(e.message) + '</p>'; });
     try { d = await api('serverRoom'); } catch(e){ body.innerHTML = '<p class="muted">' + esc(e.message) + '</p>'; return; }
     var M = {}, total = 0, of = {};
     d.files.forEach(function(x){ var k = of[x.f] = featOfFile(x.f), m = M[k] || (M[k] = { name:k, size:0, files:[], acts:[], link:{} }); m.size += x.size; m.files.push(x); total += x.size; });

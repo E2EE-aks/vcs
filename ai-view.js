@@ -104,6 +104,16 @@
   document.head.appendChild(css);
 
   /* ---------- the actual API calls (browser -> AI company) ---------- */
+  /* tell the server how many tokens this call used (Server Room counter); only numbers are sent */
+  function count(p, u, hist, out){
+    try {
+      var list = Array.isArray(u) ? u : null, pick = function(){ for (var k = 0; k < arguments.length; k++){ var n = arguments[k], v = list ? (list.filter(function(y){ return y && y.type === n; })[0] || {}).amount : (u || {})[n]; if (+v > 0) return +v; } return 0; };
+      var i = pick('input_tokens', 'prompt_tokens', 'promptTokenCount', 'prompt'), o = pick('output_tokens', 'completion_tokens', 'candidatesTokenCount', 'completion') + pick('thoughtsTokenCount'), est = !i && !o;
+      if (est){ i = Math.ceil(hist.reduce(function(n, m){ return n + String(m.text || '').length; }, 0) / 4); o = Math.ceil(String(out).length / 4); }
+      var pr = api('aiUse', { provider:p, tin:i, tout:o, est:est }); if (pr && pr.catch) pr.catch(function(){});
+    } catch(e){}
+  }
+
   function ask(){
     var p = C.provider, key = C.key.trim(), mdl = model(), sys = (C.system || '').trim();
     var hist = M.filter(function(m){ return m.role === 'user' || m.role === 'assistant'; }).slice(-30);
@@ -119,6 +129,7 @@
       }).then(function(r){
         var out = puterText(r);
         if (!out) throw new Error('The AI sent an empty reply.');
+        count(p, r && (r.usage || (r.message && r.message.usage)), hist, out);
         return out;
       }, function(e){
         var m = e && (e.message || (e.error && e.error.message) || e.msg) || 'Request failed';
@@ -175,6 +186,7 @@
         else if (p === 'openai' || p === 'custom' || p === 'freemodel') out = j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content || '';
         else out = (j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts || []).map(function(x){ return x.text || ''; }).join('');
         if (!out) throw new Error('The AI sent an empty reply.');
+        count(p, j.usage || j.usageMetadata, hist, out);
         return out;
       });
     });

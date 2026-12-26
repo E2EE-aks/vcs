@@ -21,7 +21,7 @@ module.exports = function makeWhatsApp(o) {
   const deployFiles = o.deploy;                              // (files, message) -> commit on GitHub (set by server.js); Render then deploys the website
   const DIR = path.resolve(env.WA_DIR || path.join(__dirname, 'wa-sessions'));
   const CC = String(env.WA_DEFAULT_CC || '91').replace(/\D/g, '') || '91';
-  const ACTIONS = new Set(['waStatus', 'waStart', 'waPair', 'waLogout', 'waChats', 'waHistory', 'waSend', 'waContacts', 'waMore', 'waGroup', 'waSyncContacts', 'waStatuses', 'waBlue', 'waBlueAll', 'licWaGet', 'licWaSet', 'licWaTest', 'waForward', 'waBotGet', 'waBotSet', 'waBotPeople', 'aiTokenSave', 'waAutoGet', 'waAutoSave', 'waAutoDel', 'waBulkStart', 'waBulkStop', 'serverRoom']);
+  const ACTIONS = new Set(['waStatus', 'waStart', 'waPair', 'waLogout', 'waChats', 'waHistory', 'waSend', 'waContacts', 'waMore', 'waGroup', 'waSyncContacts', 'waStatuses', 'waBlue', 'waBlueAll', 'licWaGet', 'licWaSet', 'licWaTest', 'waForward', 'waBotGet', 'waBotSet', 'waBotPeople', 'aiTokenSave', 'waAutoGet', 'waAutoSave', 'waAutoDel', 'waBulkStart', 'waBulkStop', 'serverRoom', 'aiUse', 'aiUsage']);
   const MAX = 30 * 1048576;                                   // biggest file we send or open
   const fail = (m, c) => globalThis.fail_(m, c || 'WA');
   const authUid = t => { const u = globalThis.checkToken_(t); if (!u) globalThis.fail_('Session expired. Please log in again.', 'AUTH'); return u; };
@@ -1065,11 +1065,42 @@ module.exports = function makeWhatsApp(o) {
       for (const part of aiChunks(await aiAsk(tok, [{ role: 'user', content: text }], MAIL_SYS))) await say(part);
     } catch (e) { return say('❌ Mail nahi bana paya: ' + botErr(e)); }
   }
+  /* ---------- AI token counter (Server Room): calls and tokens per AI + feature, month wise, last 6 months. Only numbers are stored. ---------- */
+  const AIU_KEY = 'AI_USAGE';
+  const aiuRead = () => { let d = null; try { d = JSON.parse(PROPS().getProperty(AIU_KEY) || 'null'); } catch (e) {} return d && d.months ? d : { since: botToday().y + '', months: {}, at: Date.now() }; };
+  const num0 = v => Math.min(Math.max(0, Math.round(Number(v) || 0)), 5000000);
+  function aiNote(key, tin, tout, est) {
+    return withWb(() => {
+      const d = aiuRead(), m = new Date(Date.now() + 19800000).toISOString().slice(0, 7), mm = d.months[m] || (d.months[m] = {}), x = mm[key] || (mm[key] = { c: 0, i: 0, o: 0, e: 0 });
+      x.c++; x.i += num0(tin); x.o += num0(tout); if (est) x.e++;
+      Object.keys(d.months).sort().slice(0, -6).forEach(k => { delete d.months[k]; });
+      PROPS().setProperty(AIU_KEY, JSON.stringify(d)); return true;
+    }).catch(e => warn('AI usage count', e && e.message));
+  }
+  function aiTokens(u, inChars, outText) {                               // exact numbers when the AI sends them, else about 4 letters = 1 token
+    const list = Array.isArray(u) ? u : null, pick = (...k) => { for (const n of k) { const v = list ? (list.find(y => y && y.type === n) || {}).amount : (u || {})[n]; if (Number(v) > 0) return Number(v); } return 0; };
+    const i = pick('input_tokens', 'prompt_tokens', 'promptTokenCount', 'prompt'), o2 = pick('output_tokens', 'completion_tokens', 'candidatesTokenCount', 'completion') + pick('thoughtsTokenCount');
+    return i || o2 ? [i, o2, false] : [Math.ceil(inChars / 4), Math.ceil(String(outText || '').length / 4), true];
+  }
+  async function aiUsage() {
+    const d = await withWb(() => aiuRead()); let puter = null, perr = '';
+    try {
+      const tok = await AI_TOK.get();
+      if (!tok) perr = 'Puter token set nahi hai.';
+      else {
+        const r = await Promise.race([aiClient(tok).auth.getMonthlyUsage(), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 15000))]);
+        const al = r && r.allowanceInfo; if (al) puter = { total: Number(al.monthUsageAllowance) || 0, left: Number(al.remaining) || 0 }; else perr = 'Puter ne usage nahi bheja.';
+      }
+    } catch (e) { perr = 'Puter se usage nahi mila: ' + botErr(e); }
+    return { ok: true, months: d.months, puter, perr, month: new Date(Date.now() + 19800000).toISOString().slice(0, 7) };
+  }
   async function aiAsk(tok, hist, sys) {
     const pu = aiClient(tok), msgs = [{ role: 'system', content: sys || AI_SYS }].concat(hist.slice(-12));
     const call = mdl => Promise.race([pu.ai.chat(msgs, { model: mdl }), new Promise((_, no) => setTimeout(() => no(new Error('60 second me jawab nahi aaya')), 60000))]);
     let r; try { r = await call(AI_MODEL()); } catch (e) { if (AI_MODEL() !== 'claude-haiku-4-5' && /model not found/i.test(String((e && e.message) || e))) r = await call('claude-haiku-4-5'); else throw e; }   // wrong / retired model id -> fall back to haiku
     const m = (r && r.message) || r; let out = typeof m === 'string' ? m : Array.isArray(m && m.content) ? m.content.map(b => (b && b.text) || '').join('') : String((m && m.content) || (r && r.text) || '');
+    const tk = aiTokens(r && (r.usage || (r.message && r.message.usage)), msgs.reduce((n, x) => n + String(x.content || '').length, 0), out);
+    aiNote(sys === MAIL_SYS ? 'Puter · /email' : 'Puter · WhatsApp VCS AI', tk[0], tk[1], tk[2]);
     out = aiClean(out); if (!out) throw new Error('AI ne khali jawab bheja');
     return out;
   }
@@ -1232,6 +1263,7 @@ module.exports = function makeWhatsApp(o) {
         method: 'POST', signal: AbortSignal.timeout(45000), headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: String(mime || 'audio/ogg').split(';')[0], data: buf.toString('base64') } }, { text: VOX_PROMPT }] }] }) });
       const j = await r.json().catch(() => null);
+      if (r.ok) { const tk = aiTokens(j && j.usageMetadata, buf.length / 100, ''); aiNote('Gemini · voice note', tk[0], tk[1], tk[2]); }
       if (r.ok) return ((((j && j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.thought ? '' : x.text || '').join('').replace(/\s+/g, ' ').replace(/^["' ]+|["' .!?,]+$/g, '').slice(0, 500);
       err = (j && j.error && j.error.message) || ('HTTP ' + r.status);
       if (r.status !== 404) break;                                       // only a retired / unknown model id is worth trying the next one
@@ -1250,6 +1282,7 @@ module.exports = function makeWhatsApp(o) {
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: String(mime || 'image/jpeg').split(';')[0], data: buf.toString('base64') } }, { text: SHOT_PROMPT }] }] }) });
       const j = await r.json().catch(() => null);
       if (r.ok) {
+        { const tk = aiTokens(j && j.usageMetadata, 1200, ''); aiNote('Gemini · payment screenshot', tk[0], tk[1], tk[2]); }
         const t = ((((j && j.candidates || [])[0] || {}).content || {}).parts || []).map(x => x.thought ? '' : x.text || '').join(' '), jm = /\{[\s\S]*\}/.exec(t);
         let o = {}; try { o = JSON.parse(jm ? jm[0] : '{}'); } catch (e) {}
         const ref = String(o.ref || '').replace(/\D/g, ''), amount = Number(o.amount) || 0;
@@ -2406,6 +2439,12 @@ module.exports = function makeWhatsApp(o) {
   async function route(req) {
     const a = req.action, owner = authUid(req.token);
     if (a === 'serverRoom') { if (owner !== 'ADMIN') fail('Only the main admin can open the Server Room.'); return serverScan(); }
+    if (a === 'aiUse') {                                                  // the website's AI tab reports its own calls (numbers only, never the text)
+      const who = { puter: 'Puter', anthropic: 'Claude key', openai: 'OpenAI', gemini: 'Gemini', freemodel: 'FreeModel', custom: 'Custom key' }[req.provider];
+      if (who) await aiNote(who + ' · website AI', req.tin, req.tout, req.est === true);
+      return { ok: true };
+    }
+    if (a === 'aiUsage') { if (owner !== 'ADMIN') fail('Only the main admin can see AI usage.'); return aiUsage(); }
     // extra sender numbers (main admin only): slot 2 and 3 are separate WhatsApp logins
     const slot = owner === 'ADMIN' && ['waStatus', 'waPair', 'waLogout', 'waContacts'].includes(a) ? Number(req.slot) || 1 : 1;
     const uid = sid(owner, slot), s = st(uid);
