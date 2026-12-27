@@ -133,6 +133,47 @@
   });
   window.grpEditCats = openEd;
 
+  /* ---------- left / right side bar (har user ke apne option) ---------- */
+  var edge = {}, edgeOpen = '', pick = '';
+  var SIDES = [['l', 'left', 'Left'], ['r', 'right', 'Right']];
+  function sideKey(){ var m = me() || {}; return 'ks_edge_' + (m.username || m.id || ''); }
+  function sideCfg(){ try { return JSON.parse(localStorage.getItem(sideKey())) || {}; } catch (e) { return {}; } }
+  SIDES.forEach(function(d){
+    var el = document.createElement('div'); el.id = 'edge_' + d[0];
+    el.style.cssText = 'position:fixed;top:50%;transform:translateY(-50%);z-index:120;display:flex;align-items:center;' + (d[0] === 'l' ? 'left:0' : 'right:0;flex-direction:row-reverse');
+    document.body.appendChild(el); edge[d[0]] = el;
+    el.addEventListener('click', function(e){
+      var b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.h){ edgeOpen = edgeOpen === d[0] ? '' : d[0]; return drawEdges(); }
+      edgeOpen = ''; drawEdges();
+      if (b.dataset.t === 'profile') go('profile'); else openItem(b.dataset.t);
+    });
+  });
+  function drawEdges(){
+    var cfg = me() ? sideCfg() : {};
+    SIDES.forEach(function(d){
+      var list = (cfg[d[1]] || []).map(tabOf).filter(Boolean), el = edge[d[0]], round = d[0] === 'l' ? '0 12px 12px 0' : '12px 0 0 12px';
+      var h = !list.length ? '' : (edgeOpen === d[0] ? '<div style="max-height:70vh;overflow:auto;background:var(--card,#fff);color:var(--ink,#111);border:1px solid #8884;border-radius:' + round + ';box-shadow:0 6px 24px #0004;padding:6px">' +
+        list.map(function(it){ return '<button type="button" data-t="' + it[0] + '" style="display:block;width:78px;padding:8px 2px;border:0;background:none;color:inherit;font-size:11px"><span style="display:block;font-size:22px">' + (it[0] === 'profile' ? '👤' : iconHtml(it[0])) + '</span>' + esc(it[1]) + '</button>'; }).join('') + '</div>' : '') +
+        '<button type="button" data-h="1" aria-label="' + d[2] + ' side bar" style="width:16px;height:64px;padding:0;border:0;border-radius:' + round + ';background:var(--brand,#7c3aed);color:#fff;opacity:.85">' + ((d[0] === 'l') === (edgeOpen === d[0]) ? '‹' : '›') + '</button>';
+      if (el._h !== h){ el.innerHTML = h; el._h = h; }
+    });
+  }
+  function openSide(k, label){                // Profile se: is side bar me kaunse option
+    pick = k; var cfg = sideCfg(), on = cfg[k] || [], list = [['profile', 'Profile']];
+    DEF.forEach(function(g){ g.items.forEach(function(it){ if (avail(it[0])) list.push(it); }); });
+    var box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:300;overflow:auto;background:var(--bg,#fff);color:var(--ink,#111);padding:calc(14px + env(safe-area-inset-top)) 16px calc(30px + env(safe-area-inset-bottom))';
+    box.innerHTML = '<h3>' + label + ' side bar</h3><p>Jo option chahiye us par tick karein.</p><button type="button" class="btn" style="width:100%">✅ Ho gaya</button>' +
+      list.map(function(it){ return '<label style="display:flex;gap:12px;align-items:center;padding:11px 0"><input type="checkbox" style="width:22px;height:22px" value="' + it[0] + '"' + (on.indexOf(it[0]) > -1 ? ' checked' : '') + '><span>' + esc(it[1]) + '</span></label>'; }).join('');
+    document.body.classList.add('cat-edit'); document.body.appendChild(box);
+    box.addEventListener('change', function(e){
+      var c = sideCfg(), v = e.target.value, l = (c[pick] || []).filter(function(x){ return x !== v; });
+      if (e.target.checked) l.push(v); c[pick] = l; save(sideKey(), c); drawEdges();
+    });
+    box.querySelector('button').onclick = function(){ box.remove(); document.body.classList.remove('cat-edit'); drawEdges(); };
+  }
+
   function itemsOf(g){ return g.items.filter(function(it){ return avail(it[0]); }); }
   function visibleGroups(){
     var m = me(); if (!m) return [];
@@ -231,7 +272,7 @@
     var it = anyItem(id); return it ? [it[1], iconHtml(id)] : null;
   }
   function draw(){
-    applyCats();
+    applyCats(); drawEdges();
     var gs = visibleGroups(), cur = curItem(), cg = groupOf(cur), h = '', badge = chatBadge();
     var open = sheet.classList.contains('hidden') ? '' : mode;
     var cfg = readCfg(), n = 0;
@@ -251,6 +292,10 @@
     if (cur === 'profile' && pv && !pv.querySelector('#catBtn')){
       var cb2 = document.createElement('button'); cb2.id = 'catBtn'; cb2.type = 'button'; cb2.className = 'btn'; cb2.textContent = '🗂️ Meri Categories'; cb2.style.cssText = 'width:100%;margin-bottom:12px';
       cb2.onclick = openEd; pv.insertBefore(cb2, pv.firstChild);
+      SIDES.slice().reverse().forEach(function(d){
+        var sb = document.createElement('button'); sb.type = 'button'; sb.className = 'btn'; sb.id = 'sideBtn_' + d[0]; sb.textContent = (d[0] === 'l' ? '◀ ' : '▶ ') + d[2] + ' side bar'; sb.style.cssText = 'width:100%;margin-bottom:12px';
+        sb.onclick = function(){ openSide(d[1], d[2]); }; pv.insertBefore(sb, cb2.nextSibling);
+      });
     }
     var vw = $('#view'); if (vw && vw.dataset.ga !== cur){ vw.dataset.ga = cur; vw.classList.remove('ga-enter'); void vw.offsetWidth; vw.classList.add('ga-enter'); setTimeout(function(){ vw.classList.remove('ga-enter'); }, 260); }
     if (cur && byId(cur)){ var rc = load(uk('ks_recent')); if (rc[0] !== cur) save(uk('ks_recent'), [cur].concat(rc.filter(function(x){ return x !== cur; })).slice(0, 6)); }
