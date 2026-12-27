@@ -8,7 +8,7 @@
 
   /* ---------- the groups (edit here to change the menu) ---------- */
   var GROUPS = [
-    { id: 'home', lb: 'Home', ic: 'sun', em: '🏠', items: [['dashboard', 'Dashboard'], ['panel', 'Panel']] },
+    { id: 'home', lb: 'Home', ic: 'sun', em: '🏠', items: [['dashboard', 'Record'], ['panel', 'Panel']] },
     { id: 'day', lb: 'Mera Din', ic: 'sun', em: '🗓️', items: [['attendance', 'Attendance'], ['timetable', 'Time Table'], ['everyday', 'Everyday Task'], ['records', 'Records']] },
     { id: 'work', lb: 'Business', ic: 'case', em: '💼', items: [['work', 'Work'], ['vcs', 'VCS Complaint'], ['rack', 'Rack Mapping'], ['catalog', 'Catalog'], ['stockcount', 'Stock Count']] },
     { id: 'money', lb: 'Paisa', ic: 'wallet', em: '💰', items: [['expenses', 'Expenses'], ['lic', 'LIC'], ['pay', 'Plans & Payments']] },
@@ -71,7 +71,6 @@
     function where(id){ var c = E.cats.filter(function(x){ return x.ids.indexOf(id) > -1; })[0]; return c ? c.lb : 'chhupa hua'; }
     var box = 'border:1px solid #8884;border-radius:14px;padding:10px;margin-top:10px';
     ed.innerHTML = '<h3>Meri Categories</h3><p>Har badlav apne aap save hota hai.</p>' + btn('close', '✅ Ho gaya', 0) + btn('reset', 'Default', 0) +
-      barBox(list, box) +
       '<div style="' + box + '"><input id="catNew" maxlength="24" placeholder="Nayi category ka naam" ' + B + '>' + btn('add', '＋ Banao', 0) + '</div>' +
       E.cats.map(function(c, i){
         var mine = list.filter(function(it){ return c.ids.indexOf(it[0]) > -1; }).map(function(it){ return it[1]; });
@@ -294,9 +293,7 @@
     if (cur === 'profile' && pv && !pv.querySelector('#catBtn')){
       var cb2 = document.createElement('button'); cb2.id = 'catBtn'; cb2.type = 'button'; cb2.className = 'btn'; cb2.textContent = '🗂️ Meri Categories'; cb2.style.cssText = 'width:100%;margin-bottom:12px';
       cb2.onclick = openEd; pv.insertBefore(cb2, pv.firstChild);
-      var nb = document.createElement('button'); nb.type = 'button'; nb.className = 'btn'; nb.id = 'noBarBtn'; nb.style.cssText = 'width:100%;margin-bottom:12px';
-      var label = function(){ nb.textContent = localStorage.getItem(noBarKey()) === '1' ? '⬆ Neeche ka bar wapas lao' : '✕ Neeche ka bar hatao'; };
-      nb.onclick = function(){ localStorage.setItem(noBarKey(), localStorage.getItem(noBarKey()) === '1' ? '0' : '1'); label(); draw(); }; label(); pv.insertBefore(nb, cb2.nextSibling);
+
       SIDES.slice().reverse().forEach(function(d){
         var sb = document.createElement('button'); sb.type = 'button'; sb.className = 'btn'; sb.id = 'sideBtn_' + d[0]; sb.textContent = (d[0] === 'l' ? '◀ ' : '▶ ') + d[2] + ' side bar'; sb.style.cssText = 'width:100%;margin-bottom:12px';
         sb.onclick = function(){ openSide(d[1], d[2]); }; pv.insertBefore(sb, cb2.nextSibling);
