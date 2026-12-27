@@ -291,12 +291,13 @@
     drawSide(cur);
     var pv = $('#view');
     if (cur === 'profile' && pv && !pv.querySelector('#catBtn')){
-      var cb2 = document.createElement('button'); cb2.id = 'catBtn'; cb2.type = 'button'; cb2.className = 'btn'; cb2.textContent = '🗂️ Meri Categories'; cb2.style.cssText = 'width:100%;margin-bottom:12px';
-      cb2.onclick = openEd; pv.insertBefore(cb2, pv.firstChild);
+      var cb2 = document.createElement('button'); cb2.id = 'catBtn'; cb2.type = 'button'; cb2.className = 'pf-card'; cb2.innerHTML = '<span>🗂️</span>Meri Categories';
+      var row = document.createElement('div'); row.className = 'pf-row';
+      cb2.onclick = openEd; row.appendChild(cb2); pv.insertBefore(row, pv.firstChild);
 
-      SIDES.slice().reverse().forEach(function(d){
-        var sb = document.createElement('button'); sb.type = 'button'; sb.className = 'btn'; sb.id = 'sideBtn_' + d[0]; sb.textContent = (d[0] === 'l' ? '◀ ' : '▶ ') + d[2] + ' side bar'; sb.style.cssText = 'width:100%;margin-bottom:12px';
-        sb.onclick = function(){ openSide(d[1], d[2]); }; pv.insertBefore(sb, cb2.nextSibling);
+      SIDES.forEach(function(d){
+        var sb = document.createElement('button'); sb.type = 'button'; sb.className = 'pf-card'; sb.id = 'sideBtn_' + d[0]; sb.innerHTML = '<span>' + (d[0] === 'l' ? '⬅️' : '➡️') + '</span>' + d[2] + ' side bar';
+        sb.onclick = function(){ openSide(d[1], d[2]); }; if (d[0] === 'l') row.insertBefore(sb, cb2); else row.appendChild(sb);
       });
     }
     var vw = $('#view'); if (vw && vw.dataset.ga !== cur){ vw.dataset.ga = cur; vw.classList.remove('ga-enter'); void vw.offsetWidth; vw.classList.add('ga-enter'); setTimeout(function(){ vw.classList.remove('ga-enter'); }, 260); }
