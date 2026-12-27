@@ -157,5 +157,4 @@ body:not(.has-btm) #grpSide{display:flex;flex-direction:column;gap:2px}
 @keyframes gaIn{from{opacity:0;transform:translateY(6px)}}
 @media (prefers-reduced-motion:reduce){#grpAll,.ga-tile,#view>*{animation:none!important}}
 
-/* centre button */
-body.has-btm #grpBar button[data-g="all"] .bi{width:46px;height:46px;margin-top:-22px;border-radius:50%;background:var(--brand);color:#fff;box-shadow:0 4px 12px #0004}
+#grpBar .bi{font-size:calc(var(--bb-ic,26px) - 4px);line-height:1}
