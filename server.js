@@ -247,7 +247,7 @@ function makeApp(store, env) {
     const z = await srcZipGet();
     return { code: 200, headers: { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="' + z.name + '"', 'Content-Length': z.buf.length, 'Cache-Control': 'no-store' }, body: z.buf };
   }
-  const WA = require('./wa-server')({ env, warn, payShot: (id, buf, mime) => payShotCore(id, buf, mime), alertTo: () => vwTo(), flow: q => FLOW.reply(q), sign, enc, dec, withWb: fn => withWb(fn), notify: (uid, m) => PUSH.send(uid, m), deploy: (f, m, op) => globalThis.WA_DEPLOY_(f, m, op), zip: () => srcZipGet(), zipLink: () => srcLink(), renderDeploys: async () => (RD.key && RD.svc) ? rdApi('GET', '/services/' + encodeURIComponent(RD.svc) + '/deploys?limit=8') : null });   // notify = phone notification for a new WhatsApp message
+  const WA = require('./wa-server')({ env, warn, payShot: (id, buf, mime) => payShotCore(id, buf, mime), alertTo: () => vwTo(), flow: async q => (await ADMINWA.reply(q)) || FLOW.reply(q), sign, enc, dec, withWb: fn => withWb(fn), notify: (uid, m) => PUSH.send(uid, m), deploy: (f, m, op) => globalThis.WA_DEPLOY_(f, m, op), zip: () => srcZipGet(), zipLink: () => srcLink(), renderDeploys: async () => (RD.key && RD.svc) ? rdApi('GET', '/services/' + encodeURIComponent(RD.svc) + '/deploys?limit=8') : null });   // notify = phone notification for a new WhatsApp message
 
   const YT = require('./yt-server')({ env, warn, sign, dl: () => WA.dl() });
   let vcsMirror = null;                                                                     // set below: copies the app's alerts to WhatsApp
@@ -2167,6 +2167,7 @@ function makeApp(store, env) {
     return Promise.resolve().then(() => FLOW.route(r)).catch(errOut);
   };
   const AUTO = require('./auto-server')({ warn, withWb: fn => withWb(fn), WA, defTo: () => vwTo() });   // Profile > Automation: fix kharche + website down alert
+  const ADMINWA = require('./admin-wa')({ env, warn, withWb: fn => withWb(fn), WA: () => WA, defTo: () => vwTo() });   // admin-only daily report + WhatsApp commands
   const fastAuto = body => {
     let r; try { r = JSON.parse(body); } catch (e) { return null; }
     if (!r || !AUTO.actions.has(r.action)) return null;
