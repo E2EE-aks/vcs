@@ -216,7 +216,8 @@
     return i.querySelector('img') ? i.innerHTML : esc(i.textContent || '•');
   }
   var lastBar = '', lastTabs = '', ctx = '';
-  function tabOf(id){ return id === 'profile' ? ['profile', 'Profile'] : byId(id); }
+  function anyItem(id){ var f = null; DEF.forEach(function(g){ g.items.forEach(function(it){ if (it[0] === id) f = it; }); }); return f && avail(id) ? f : null; }
+  function tabOf(id){ return id === 'profile' ? ['profile', 'Profile'] : anyItem(id); }
   function inside(barId){                      // is bar button ke andar kaunse options (upar tabs)
     var cfg = readCfg() || {}, ids;
     if (barId.indexOf('c:') === 0){ var g = visibleGroups().filter(function(x){ return 'c:' + x.id === barId; })[0]; ids = g ? itemsOf(g).map(function(it){ return it[0]; }) : []; }
@@ -227,7 +228,7 @@
     if (id === 'profile') return ['Profile', ICON.user];
     if (id === 'chat') return avail('chat') ? ['Chat', ICON.chat] : null;
     if (id.indexOf('c:') === 0){ var g = visibleGroups().filter(function(x){ return 'c:' + x.id === id; })[0]; return g ? [g.lb, g.em] : null; }
-    var it = byId(id); return it ? [it[1], iconHtml(id)] : null;
+    var it = anyItem(id); return it ? [it[1], iconHtml(id)] : null;
   }
   function draw(){
     applyCats();
@@ -237,11 +238,12 @@
     if (ctx && inside(ctx).indexOf(cur) < 0) ctx = '';
     if (!ctx) ctx = ((cfg && cfg.bar) || []).filter(function(id){ return inside(id).length > 1 && inside(id).indexOf(cur) > -1; })[0] || '';
     ((cfg && cfg.bar) || ['chat', 'profile']).forEach(function(id){
-      var x = barItem(id); if (!x || !gs.length) return;
+      var x = barItem(id); if (!x) return;
       var on = ctx ? ctx === id : cur === id;
       h += '<button type="button" style="--k:' + (n++) + '" data-g="' + esc(id) + '" class="' + (on ? 'on' : '') + '"><span class="bi">' + x[1] + (id === 'chat' ? badge : '') + '</span><small>' + esc(x[0]) + '</small></button>';
     });
-    if (gs.length && (!cfg || !cfg.bar || !n)) h = '<button type="button" data-g="add"><span class="bi">＋</span><small>Jodo</small></button>' + h;
+    if (me() && (!cfg || !cfg.bar || !n)) h = '<button type="button" data-g="add"><span class="bi">＋</span><small>Jodo</small></button>' + h;
+    if (me() && !n) h += '<button type="button" data-g="profile"><span class="bi">' + ICON.user + '</span><small>Profile</small></button>';   // bar kabhi khali nahi
     if (h !== lastBar){ bar.innerHTML = h; lastBar = h; }
     bar.dataset.n = bar.children.length;
     drawSide(cur);
