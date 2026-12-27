@@ -87,19 +87,24 @@
     ['chat', 'profile'].forEach(function(k){ if (!all.some(function(x){ return x[0] === k; })) all.push([k, k === 'chat' ? 'Chat' : 'Profile']); });
     function name(id){ var x = all.filter(function(y){ return y[0] === id; })[0]; return x ? x[1] : ''; }
     return '<div style="' + box + '"><b>Neeche ka bar (' + E.bar.length + '/5)</b>' + E.bar.map(function(id, i){
-      return name(id) ? '<div style="display:flex;justify-content:space-between;align-items:center"><span>' + esc(name(id)) + '</span><span>' + btn('bup', '↑', i) + btn('bdel', '✕ Hatao', i) + '</span></div>' : ''; }).join('') +
+      if (!name(id)) return '';
+      var sub = E.sub[id] || [], cat = id.indexOf('c:') === 0;
+      var names = sub.map(name).filter(Boolean);
+      return '<div style="border-top:1px solid #8883;padding:6px 0"><b>' + esc(name(id)) + '</b><div>' + (cat ? '<small>Is category ke options upar tabs me dikhenge</small><br>' : (names.length ? '<small>Andar: ' + esc(names.join(', ')) + '</small><br>' : '') + btn('sub', E.subOpen === id ? '▲ Band karein' : '☑ Andar ke options', i)) + btn('bup', '↑', i) + btn('bdel', '✕ Hatao', i) + '</div>' +
+        (!cat && E.subOpen === id ? all.filter(function(x){ return x[0] !== id && x[0].indexOf('c:') !== 0; }).map(function(x){ return '<label style="display:flex;gap:10px;align-items:center;padding:9px 0"><input type="checkbox" style="width:22px;height:22px" data-s="' + esc(id) + '" data-o="' + esc(x[0]) + '"' + (sub.indexOf(x[0]) > -1 ? ' checked' : '') + '><span>' + esc(x[1]) + '</span></label>'; }).join('') : '') + '</div>'; }).join('') +
       (E.bar.length < 5 ? '<select id="barAdd" ' + B + '><option value="">＋ Bar me jodein…</option>' + all.filter(function(x){ return E.bar.indexOf(x[0]) < 0; }).map(function(x){ return '<option value="' + esc(x[0]) + '">' + esc(x[1]) + '</option>'; }).join('') + '</select>' : '') + '</div>';
   }
-  function keep(){ E.bar = E.bar.filter(function(id){ return id.indexOf('c:') !== 0 || E.cats.some(function(c){ return 'c:' + c.id === id; }); }); save(catKey(), { cats: E.cats, hide: E.hide, bar: E.bar }); lastBar = lastTabs = lastSide = ''; draw(); drawEd(); }
+  function keep(){ E.bar = E.bar.filter(function(id){ return id.indexOf('c:') !== 0 || E.cats.some(function(c){ return 'c:' + c.id === id; }); }); save(catKey(), { cats: E.cats, hide: E.hide, bar: E.bar, sub: E.sub }); lastBar = lastTabs = lastSide = ''; draw(); drawEd(); }
   function openEd(){
-    applyCats();
+    document.body.classList.add('cat-edit'); applyCats();
     var c = readCfg() || { hide: [] };
-    E = { open: '', bar: (c.bar || ['chat', 'profile']).slice(), cats: GROUPS.map(function(g){ return { id: g.id, lb: g.lb, em: g.em, ids: g.items.map(function(it){ return it[0]; }) }; }), hide: (c.hide || []).slice() };
+    E = { open: '', subOpen: '', sub: JSON.parse(JSON.stringify(c.sub || {})), bar: (c.bar || ['chat', 'profile']).slice(), cats: GROUPS.map(function(g){ return { id: g.id, lb: g.lb, em: g.em, ids: g.items.map(function(it){ return it[0]; }) }; }), hide: (c.hide || []).slice() };
     drawEd(); ed.style.display = 'block'; ed.scrollTop = 0;
   }
-  function closeEd(){ ed.style.display = 'none'; lastBar = lastTabs = lastSide = ''; draw(); }
+  function closeEd(){ document.body.classList.remove('cat-edit'); ed.style.display = 'none'; lastBar = lastTabs = lastSide = ''; draw(); }
   ed.addEventListener('change', function(e){
     var t = e.target, id = t.dataset.c;
+    if (t.dataset.s){ var k = t.dataset.s, l = (E.sub[k] || []).filter(function(x){ return x !== t.dataset.o; }); if (t.checked) l.push(t.dataset.o); E.sub[k] = l; var sy = ed.scrollTop; keep(); ed.scrollTop = sy; return; }
     if (t.id === 'barAdd'){ if (t.value) E.bar.push(t.value); return keep(); }
     if (t.dataset.n !== undefined){ var v = t.value.trim(); if (v) E.cats[+t.dataset.n].lb = v; return keep(); }
     if (!id) return;
@@ -117,6 +122,7 @@
       var n = $('#catNew').value.trim(); if (!n){ $('#catNew').focus(); return; }
       var id = 'c' + Date.now(); E.cats.unshift({ id: id, lb: n, ids: [] }); E.open = id; y = 0;
     }
+    if (a === 'sub') E.subOpen = E.subOpen === E.bar[i] ? '' : E.bar[i];
     if (a === 'bdel') E.bar.splice(i, 1);
     if (a === 'bup' && i) E.bar.splice(i - 1, 0, E.bar.splice(i, 1)[0]);
     if (a === 'pick') E.open = E.open === c.id ? '' : c.id;
@@ -209,7 +215,14 @@
     var b = navBtn(id), i = b && b.querySelector('.ico'); if (!i) return '•';
     return i.querySelector('img') ? i.innerHTML : esc(i.textContent || '•');
   }
-  var lastBar = '', lastTabs = '';
+  var lastBar = '', lastTabs = '', ctx = '';
+  function tabOf(id){ return id === 'profile' ? ['profile', 'Profile'] : byId(id); }
+  function inside(barId){                      // is bar button ke andar kaunse options (upar tabs)
+    var cfg = readCfg() || {}, ids;
+    if (barId.indexOf('c:') === 0){ var g = visibleGroups().filter(function(x){ return 'c:' + x.id === barId; })[0]; ids = g ? itemsOf(g).map(function(it){ return it[0]; }) : []; }
+    else ids = [barId].concat((cfg.sub || {})[barId] || []);
+    return ids.filter(tabOf);
+  }
   function barItem(id){                        // [naam, icon] ya null (jo is user ko allowed nahi)
     if (id === 'profile') return ['Profile', ICON.user];
     if (id === 'chat') return avail('chat') ? ['Chat', ICON.chat] : null;
@@ -221,9 +234,11 @@
     var gs = visibleGroups(), cur = curItem(), cg = groupOf(cur), h = '', badge = chatBadge();
     var open = sheet.classList.contains('hidden') ? '' : mode;
     var cfg = readCfg(), n = 0;
+    if (ctx && inside(ctx).indexOf(cur) < 0) ctx = '';
+    if (!ctx) ctx = ((cfg && cfg.bar) || []).filter(function(id){ return inside(id).length > 1 && inside(id).indexOf(cur) > -1; })[0] || '';
     ((cfg && cfg.bar) || ['chat', 'profile']).forEach(function(id){
       var x = barItem(id); if (!x || !gs.length) return;
-      var on = open ? open === id : cur === id;
+      var on = ctx ? ctx === id : cur === id;
       h += '<button type="button" style="--k:' + (n++) + '" data-g="' + esc(id) + '" class="' + (on ? 'on' : '') + '"><span class="bi">' + x[1] + (id === 'chat' ? badge : '') + '</span><small>' + esc(x[0]) + '</small></button>';
     });
     if (gs.length && (!cfg || !cfg.bar || !n)) h = '<button type="button" data-g="add"><span class="bi">＋</span><small>Jodo</small></button>' + h;
@@ -238,7 +253,7 @@
     var vw = $('#view'); if (vw && vw.dataset.ga !== cur){ vw.dataset.ga = cur; vw.classList.remove('ga-enter'); void vw.offsetWidth; vw.classList.add('ga-enter'); setTimeout(function(){ vw.classList.remove('ga-enter'); }, 260); }
     if (cur && byId(cur)){ var rc = load(uk('ks_recent')); if (rc[0] !== cur) save(uk('ks_recent'), [cur].concat(rc.filter(function(x){ return x !== cur; })).slice(0, 6)); }
 
-    var th = '', list = (cg && gs.indexOf(cg) > -1) ? itemsOf(cg) : [];
+    var th = '', list = ctx ? inside(ctx).map(tabOf) : (cg && gs.indexOf(cg) > -1) ? itemsOf(cg) : [];
     if (list.length > 1) list.forEach(function(it){
       th += '<button type="button" role="tab" data-t="' + it[0] + '" class="' + (it[0] === cur ? 'on' : '') + '" aria-selected="' + (it[0] === cur) + '"><span class="ti">' + iconHtml(it[0]) + '</span>' + esc(it[1]) + (it[0] === 'chat' ? chatBadge() : '') + '</button>';
     });
@@ -290,10 +305,12 @@
   bar.addEventListener('click', function(e){
     var b = e.target.closest('[data-g]'); if (!b) return; var id = b.dataset.g;
     if (id === 'add') return openEd();
-    if (id.indexOf('c:') === 0){ if (!sheet.classList.contains('hidden') && mode === id) hideSheet(); else showSheet(id); return; }
-    hideSheet(); if (id === 'profile') go('profile'); else openItem(id);
+    hideSheet(); var list = inside(id); if (!list.length) return;
+    ctx = list.length > 1 ? id : '';
+    if (list[0] === 'profile') go('profile'); else openItem(list[0]);
+    run();
   });
-  tabs.addEventListener('click', function(e){ var b = e.target.closest('[data-t]'); if (b) openItem(b.dataset.t); });
+  tabs.addEventListener('click', function(e){ var b = e.target.closest('[data-t]'); if (!b) return; if (b.dataset.t === 'profile') go('profile'); else openItem(b.dataset.t); });
 
   /* redraw when the menu, the page or the chat badge changes */
   var t = 0, run = function(){ cancelAnimationFrame(t); t = requestAnimationFrame(draw); };
