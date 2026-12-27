@@ -66,44 +66,51 @@
   var B = 'style="padding:8px 12px;margin:2px;border-radius:10px;border:1px solid #8886;background:none;color:inherit"';
   function btn(a, t, i){ return '<button type="button" ' + B + ' data-a="' + a + '" data-i="' + i + '">' + t + '</button>'; }
   function drawEd(){
-    var names = {}; DEF.forEach(function(g){ g.items.forEach(function(it){ names[it[0]] = it[1]; }); });
-    function row(id, at){
-      if (!avail(id)) return '';
-      var o = E.cats.map(function(c, i){ return '<option value="' + i + '"' + (i === at ? ' selected' : '') + '>' + esc(c.lb) + '</option>'; }).join('');
-      return '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0"><span>' + esc(names[id]) + '</span><select ' + B + ' data-m="' + id + '">' + o + '<option value="h"' + (at < 0 ? ' selected' : '') + '>Hatao (chhupao)</option></select></div>';
-    }
-    ed.innerHTML = '<h3>Meri Categories</h3>' + btn('add', '＋ Nayi category', 0) + btn('save', '✅ Save', 0) + btn('close', 'Cancel', 0) + btn('reset', 'Default', 0) +
-      E.cats.map(function(c, i){ return '<div style="border:1px solid #8884;border-radius:14px;padding:10px;margin-top:10px"><b>' + esc(c.lb) + '</b><div>' + btn('up', '↑', i) + btn('down', '↓', i) + btn('name', 'Naam', i) + btn('del', 'Delete', i) + '</div>' + c.ids.map(function(id){ return row(id, i); }).join('') + '</div>'; }).join('') +
-      (E.hide.length ? '<h4>Chhupaye hue</h4>' + E.hide.map(function(id){ return row(id, -1); }).join('') : '');
+    var list = []; DEF.forEach(function(g){ g.items.forEach(function(it){ if (avail(it[0])) list.push(it); }); });
+    function where(id){ var c = E.cats.filter(function(x){ return x.ids.indexOf(id) > -1; })[0]; return c ? c.lb : 'chhupa hua'; }
+    var box = 'border:1px solid #8884;border-radius:14px;padding:10px;margin-top:10px';
+    ed.innerHTML = '<h3>Meri Categories</h3><p>Har badlav apne aap save hota hai.</p>' + btn('close', '✅ Ho gaya', 0) + btn('reset', 'Default', 0) +
+      '<div style="' + box + '"><input id="catNew" maxlength="24" placeholder="Nayi category ka naam" ' + B + '>' + btn('add', '＋ Banao', 0) + '</div>' +
+      E.cats.map(function(c, i){
+        var mine = list.filter(function(it){ return c.ids.indexOf(it[0]) > -1; }).map(function(it){ return it[1]; });
+        return '<div style="' + box + '"><input data-n="' + i + '" maxlength="24" aria-label="Category ka naam" value="' + esc(c.lb) + '" ' + B + '>' +
+          '<div style="padding:6px 0">' + (mine.length ? esc(mine.join(', ')) : 'Khali hai — neeche se option chunein') + '</div>' +
+          btn('pick', E.open === c.id ? '▲ Band karein' : '☑ Option chunein', i) + btn('up', '↑', i) + btn('down', '↓', i) + btn('del', 'Delete', i) +
+          (E.open === c.id ? list.map(function(it){ var on = c.ids.indexOf(it[0]) > -1;
+            return '<label style="display:flex;gap:10px;align-items:center;padding:9px 0"><input type="checkbox" style="width:22px;height:22px" data-i="' + i + '" data-c="' + it[0] + '"' + (on ? ' checked' : '') + '><span>' + esc(it[1]) + (on ? '' : ' <small>(' + esc(where(it[0])) + ')</small>') + '</span></label>'; }).join('') : '') + '</div>';
+      }).join('');
   }
+  function keep(){ save(catKey(), { cats: E.cats, hide: E.hide }); lastBar = lastTabs = lastSide = ''; draw(); drawEd(); }
   function openEd(){
     applyCats();
     var c = readCfg() || { hide: [] };
-    E = { cats: GROUPS.map(function(g){ return { id: g.id, lb: g.lb, em: g.em, ids: g.items.map(function(it){ return it[0]; }) }; }), hide: (c.hide || []).slice() };
-    drawEd(); ed.style.display = 'block';
+    E = { open: '', cats: GROUPS.map(function(g){ return { id: g.id, lb: g.lb, em: g.em, ids: g.items.map(function(it){ return it[0]; }) }; }), hide: (c.hide || []).slice() };
+    drawEd(); ed.style.display = 'block'; ed.scrollTop = 0;
   }
   function closeEd(){ ed.style.display = 'none'; lastBar = lastTabs = lastSide = ''; draw(); }
   ed.addEventListener('change', function(e){
-    var id = e.target.dataset.m; if (!id) return;
+    var t = e.target, id = t.dataset.c;
+    if (t.dataset.n !== undefined){ var v = t.value.trim(); if (v) E.cats[+t.dataset.n].lb = v; return keep(); }
+    if (!id) return;
     E.cats.forEach(function(c){ c.ids = c.ids.filter(function(x){ return x !== id; }); });
     E.hide = E.hide.filter(function(x){ return x !== id; });
-    if (e.target.value === 'h') E.hide.push(id); else E.cats[+e.target.value].ids.push(id);
-    drawEd();
+    if (t.checked) E.cats[+t.dataset.i].ids.push(id); else E.hide.push(id);
+    var y = ed.scrollTop; keep(); ed.scrollTop = y;
   });
   ed.addEventListener('click', function(e){
     var b = e.target.closest('[data-a]'); if (!b) return;
-    var a = b.dataset.a, i = +b.dataset.i, c = E.cats[i], n;
+    var a = b.dataset.a, i = +b.dataset.i, c = E.cats[i], y = ed.scrollTop;
     if (a === 'close') return closeEd();
-    if (a === 'save'){ save(catKey(), E); return closeEd(); }
     if (a === 'reset'){ try { localStorage.removeItem(catKey()); } catch (x) {} return closeEd(); }
-    if (a === 'add' || a === 'name'){
-      n = (window.prompt('Category ka naam', a === 'name' ? c.lb : '') || '').trim().slice(0, 24); if (!n) return;
-      if (a === 'add') E.cats.unshift({ id: 'c' + Date.now(), lb: n, ids: [] }); else c.lb = n;
+    if (a === 'add'){
+      var n = $('#catNew').value.trim(); if (!n){ $('#catNew').focus(); return; }
+      var id = 'c' + Date.now(); E.cats.unshift({ id: id, lb: n, ids: [] }); E.open = id; y = 0;
     }
+    if (a === 'pick') E.open = E.open === c.id ? '' : c.id;
     if (a === 'up' && i) E.cats.splice(i - 1, 0, E.cats.splice(i, 1)[0]);
     if (a === 'down' && i < E.cats.length - 1) E.cats.splice(i + 1, 0, E.cats.splice(i, 1)[0]);
     if (a === 'del'){ E.hide = E.hide.concat(c.ids); E.cats.splice(i, 1); }
-    drawEd();
+    keep(); ed.scrollTop = y;
   });
   window.grpEditCats = openEd;
 
@@ -164,7 +171,7 @@
         h += section(g.em + ' ' + esc(g.lb), itemsOf(g).filter(function(it){ return !q || (it[1] + ' ' + g.lb).toLowerCase().indexOf(q) > -1; }), fav);
       });
     }
-    if (mode === 'all' && !q) h = '<button type="button" data-cats>✏️ Categories badlein</button>' + h;
+    if (mode === 'all' && !q) h = '<button type="button" class="btn" style="width:100%" data-cats>✏️ Categories badlein</button>' + h;
     $('.ga-body', sheet).innerHTML = h || '<p class="ga-empty">Kuch nahi mila</p>';
   }
   function showSheet(m){ mode = m; $('#gaQ').value = ''; $('.ga-top input', sheet).style.visibility = m === 'fav' ? 'hidden' : ''; drawSheet(); sheet.classList.remove('hidden'); sheet.scrollTop = 0; lastBar = ''; draw(); }
