@@ -160,3 +160,4 @@ body:not(.has-btm) #grpSide{display:flex;flex-direction:column;gap:2px}
 #grpBar .bi{font-size:calc(var(--bb-ic,26px) - 4px);line-height:1}
 body.cat-edit .gs-find, body.cat-edit #gsPill{display:none!important}
 body.cat-edit .gs-fl{display:none!important}
+body.nobar #grpBar,body.nobar #gbBall{display:none!important}

@@ -149,6 +149,7 @@
       if (b.dataset.t === 'profile') go('profile'); else openItem(b.dataset.t);
     });
   });
+  function noBarKey(){ var m = me() || {}; return 'ks_nobar_' + (m.username || m.id || ''); }
   function drawEdges(){
     var cfg = me() ? sideCfg() : {};
     SIDES.forEach(function(d){
@@ -273,6 +274,7 @@
   }
   function draw(){
     applyCats(); drawEdges();
+    document.body.classList.toggle('nobar', !!me() && localStorage.getItem(noBarKey()) === '1');
     var gs = visibleGroups(), cur = curItem(), cg = groupOf(cur), h = '', badge = chatBadge();
     var open = sheet.classList.contains('hidden') ? '' : mode;
     var cfg = readCfg(), n = 0;
@@ -292,6 +294,9 @@
     if (cur === 'profile' && pv && !pv.querySelector('#catBtn')){
       var cb2 = document.createElement('button'); cb2.id = 'catBtn'; cb2.type = 'button'; cb2.className = 'btn'; cb2.textContent = '🗂️ Meri Categories'; cb2.style.cssText = 'width:100%;margin-bottom:12px';
       cb2.onclick = openEd; pv.insertBefore(cb2, pv.firstChild);
+      var nb = document.createElement('button'); nb.type = 'button'; nb.className = 'btn'; nb.id = 'noBarBtn'; nb.style.cssText = 'width:100%;margin-bottom:12px';
+      var label = function(){ nb.textContent = localStorage.getItem(noBarKey()) === '1' ? '⬆ Neeche ka bar wapas lao' : '✕ Neeche ka bar hatao'; };
+      nb.onclick = function(){ localStorage.setItem(noBarKey(), localStorage.getItem(noBarKey()) === '1' ? '0' : '1'); label(); draw(); }; label(); pv.insertBefore(nb, cb2.nextSibling);
       SIDES.slice().reverse().forEach(function(d){
         var sb = document.createElement('button'); sb.type = 'button'; sb.className = 'btn'; sb.id = 'sideBtn_' + d[0]; sb.textContent = (d[0] === 'l' ? '◀ ' : '▶ ') + d[2] + ' side bar'; sb.style.cssText = 'width:100%;margin-bottom:12px';
         sb.onclick = function(){ openSide(d[1], d[2]); }; pv.insertBefore(sb, cb2.nextSibling);
