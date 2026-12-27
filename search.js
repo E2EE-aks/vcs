@@ -33,43 +33,43 @@
           return { title: p.lb, sub: p.g, open: function(){ grpOpen(p.id); } }; });
     } },
     { k: 'cust', lb: 'Customers / Ledger', ic: '👤', gate: 'expenses', find: function(t){
-        return (S.d.ledgerAccounts || []).filter(function(a){ return hit([a.name, a.type, a.phone, a.mobile, a.note].join(' '), t); }).map(function(a){
-          return { title: a.name || 'Account', sub: a.type || 'Ledger', open: function(){ S.exp.tab = 'lg'; S.exp.acc = a.id; go('expenses'); } }; });
+        return (S.d.ledgerAccounts || []).filter(function(a){ return hit(a.name, t); }).map(function(a){
+          return { title: a.name || 'Account', sub: '', open: function(){ S.exp.tab = 'lg'; S.exp.acc = a.id; go('expenses'); } }; });
     } },
     { k: 'lic', lb: 'LIC policies', ic: '🛡️', gate: 'lic', find: function(t){
-        return (S.d.lic || []).filter(function(x){ return safe(function(){ var h = licHay(x); return t.every(function(k){ return h.hay.indexOf(k) > -1; }); }, false); }).map(function(x){
-          return { title: x.name || x.policyNo || 'Policy', sub: [x.policyNo, x.phone].filter(Boolean).join(' · '), open: function(){
+        return (S.d.lic || []).filter(function(x){ return hit(x.name, t); }).map(function(x){
+          return { title: x.name || 'Policy', sub: '', open: function(){
             S.lic.q = x.policyNo || x.name || ''; S.lic.g = ''; S.lic.s = ''; S.lic.t = ''; S.lic.open = {}; S.lic.open[x.id] = true; go('lic');
             flash(function(){ return byAttr('details.lic-acc', 'data-id', x.id); });
           } }; });
     } },
     { k: 'vcs', lb: 'Complaints', ic: '📋', gate: 'vcs', find: function(t){
-        return (S.d.vcs || []).filter(function(x){ return hit([x.title, x.details, x.log, x.toName, x.byName, x.status].join(' '), t); }).map(function(x){
-          return { title: x.title || 'Complaint', sub: [(VCS_ICON[x.status] || '') + ' ' + x.status, x.toName ? '→ ' + x.toName : ''].filter(Boolean).join(' · '), open: function(){
+        return (S.d.vcs || []).filter(function(x){ return hit(x.title, t); }).map(function(x){
+          return { title: x.title || 'Complaint', sub: '', open: function(){
             if (x.status === 'Closed') vcsState().openPrev = true;
             go('vcs');
             flash(function(){ return byAttr('[data-vcs][data-id], [onclick*="vcsReopen"]', x.status === 'Closed' ? 'onclick' : 'data-id', x.id, '.card'); });
           } }; });
     } },
     { k: 'exp', lb: 'Expenses', ic: '💸', gate: 'expenses', find: function(t){
-        return (S.d.expenses || []).filter(passes).filter(function(x){ return hit([x.note, x.category, x.amount, x.date, safe(function(){ return fmtDateNice(x.date); }, '')].join(' '), t); })
+        return (S.d.expenses || []).filter(passes).filter(function(x){ return hit(x.category, t); })
           .sort(function(a, b){ return String(b.date).localeCompare(String(a.date)); }).map(function(x){
           var inc = safe(function(){ return catType(x.category) === 'Income'; }, false);
-          return { title: x.note || x.category || 'Entry', sub: [safe(function(){ return fmtDateNice(x.date); }, x.date), x.category, (inc ? '+' : '−') + safe(function(){ return fm(x.amount); }, x.amount)].join(' · '), open: function(){
+          return { title: x.category || 'Entry', sub: '', open: function(){
             S.exp.tab = 'tx'; S.exp.cat = 'all'; S.exp.q = ''; S.exp.month = +String(x.date).slice(5, 7) || 'all'; go('expenses');
             flash(function(){ return byAttr('tr button[onclick*="entryForm"]', 'onclick', "'" + x.id + "'", 'tr'); });
           } }; });
     } },
     { k: 'work', lb: 'Work', ic: '🛠️', gate: 'work', find: function(t){
-        return (S.d.work || []).filter(passes).filter(function(x){ return hit([x.name, x.product, x.number, x.sticker, x.desc, x.date].join(' '), t); })
+        return (S.d.work || []).filter(passes).filter(function(x){ return hit(x.name, t); })
           .sort(function(a, b){ return String(b.date).localeCompare(String(a.date)); }).map(function(x){
-          return { title: x.name || x.product || 'Work entry', sub: [x.date, x.product, x.number].filter(Boolean).join(' · '), open: function(){
+          return { title: x.name || 'Work entry', sub: '', open: function(){
             S.wf = defaultWf(); S.wf.only = false; S.wf.q = x.name || x.product || x.number || x.sticker || ''; S.wy = +String(x.date).slice(0, 4) || S.wy; go('work');
           } }; });
     } },
     { k: 'link', lb: 'Links', ic: '🔗', gate: 'links', find: function(t){
-        return (S.d.links || []).filter(function(x){ return hit([x.name, x.link, x.type].join(' '), t); }).map(function(x){
-          return { title: x.name || x.link || 'Link', sub: [x.type, x.link].filter(Boolean).join(' · '), open: function(){ S.link.q = x.name || x.link || ''; S.link.type = 'all'; go('links'); } }; });
+        return (S.d.links || []).filter(function(x){ return hit(x.name, t); }).map(function(x){
+          return { title: x.name || 'Link', sub: '', open: function(){ S.link.q = x.name || x.link || ''; S.link.type = 'all'; go('links'); } }; });
     } },
     { k: 'pw', lb: 'Passwords (title only)', ic: '🔑', gate: 'passwords', find: function(t){
         return (S.d.passwords || []).filter(function(x){ return hit(x.url, t); }).map(function(x){      // ONLY the title (website) — never the user ID or password
@@ -77,7 +77,7 @@
     } },
     { k: 'chat', lb: 'Chat', ic: '💬', gate: 'chat', find: function(t){
         var c = S.chat || {}, out = [];
-        (c.users || []).forEach(function(u){ if (hit([u.name, u.username].join(' '), t)) out.push({ title: u.name || u.username, sub: u.username ? '@' + u.username : '', open: function(){ go('chat'); chatOpen(u.id); } }); });
+        (c.users || []).forEach(function(u){ if (hit(u.name, t)) out.push({ title: u.name || 'User', sub: '', open: function(){ go('chat'); chatOpen(u.id); } }); });
         (c.groups || []).forEach(function(g){ if (hit(g.name, t)) out.push({ title: '👥 ' + (g.name || 'Group'), sub: 'Group', open: function(){ go('chat'); chatOpen(g.id); } }); });
         return out;
     } }
@@ -97,7 +97,7 @@
     });
   }
   TYPES.push({ k: 'set', lb: 'Profile', ic: '⚙️', find: function(t){
-    return profItems().filter(function(p){ return hit(p.title + ' ' + p.sub + ' ' + p.extra, t); }).map(function(p){
+    return profItems().filter(function(p){ return hit(p.title, t); }).map(function(p){
       return { title: p.title, sub: p.sub, open: function(){
         S.setSec = null; go('profile');
         setTimeout(function(){ var el = [].filter.call(document.querySelectorAll('.tg-item'), function(x){ return x.getAttribute('onclick') === p.code; })[0]; if (el) el.click(); }, 60);

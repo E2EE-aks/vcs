@@ -868,7 +868,10 @@ async function dnsDetect(c){                       // true = the DNS is active, 
   if (ctl !== 'ok') return null;
   const urls = dnsUrls(c); if (!urls.length) return false;
   const r = await Promise.all(urls.map(dnsProbe));
-  return c.mode === 'opens' && c.dns === 'custom' ? r.includes('ok') : r.includes('blocked');
+  if (c.mode === 'opens' && c.dns === 'custom') return r.includes('ok');
+  if (!r.every(x => x === 'blocked')) return false;          // ek bhi ad address khul gaya = DNS active nahi
+  // browser ka ad blocker (Brave Shields / extension) har DNS par block karta hai: ye address DNS kabhi block nahi karta
+  return (await dnsProbe('https://www.gstatic.com/pagead/js/adsbygoogle.js')) !== 'blocked';
 }
 let dnsBusy = false;
 async function dnsCheck(force){
