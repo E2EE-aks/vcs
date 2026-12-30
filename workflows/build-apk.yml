@@ -349,29 +349,6 @@ jobs:
           PY
           grep -c "KsRingPlugin" android/app/src/main/java/*/*/*/MainActivity.java || true
 
-      - name: Metro alert - native plugin
-        run: |
-          set -e
-          [ -f KsMetroPlugin.java ] || { echo "::warning::KsMetroPlugin.java missing"; exit 0; }
-          mkdir -p android/app/src/main/java/ks/metro
-          cp KsMetroPlugin.java android/app/src/main/java/ks/metro/
-          python3 - <<'PY'
-          import glob
-          ma = glob.glob('android/app/src/main/java/**/MainActivity.java', recursive=True)[0]
-          j = open(ma, encoding='utf-8').read()
-          if 'KsMetroPlugin' not in j:
-              j = j.replace('super.onCreate(savedInstanceState);', 'registerPlugin(ks.metro.KsMetroPlugin.class);\n    super.onCreate(savedInstanceState);', 1)
-              open(ma, 'w', encoding='utf-8').write(j)
-          mp = 'android/app/src/main/AndroidManifest.xml'
-          m = open(mp, encoding='utf-8').read()
-          for p in ['ACCESS_FINE_LOCATION', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_LOCATION', 'WAKE_LOCK', 'VIBRATE']:
-              if 'android.permission.' + p + '"' not in m:
-                  m = m.replace('</manifest>', '    <uses-permission android:name="android.permission.' + p + '" />\n</manifest>')
-          if 'KsMetroPlugin$MetroService' not in m:
-              m = m.replace('</application>', '    <service android:name="ks.metro.KsMetroPlugin$MetroService" android:exported="false" android:foregroundServiceType="location" />\n    </application>')
-          open(mp, 'w', encoding='utf-8').write(m)
-          PY
-
       - name: Geo-fence attendance (office 1000 m) - native plugin
         run: |
           set -e
@@ -392,6 +369,30 @@ jobs:
           grep -q "android.permission.ACCESS_BACKGROUND_LOCATION" $M || sed -i "s#</manifest>#    <uses-permission android:name=\"android.permission.ACCESS_BACKGROUND_LOCATION\" />\n</manifest>#" $M
           grep -q "ks.geo.KsGeoPlugin\$GeoReceiver" $M || sed -i "s#</application>#    <receiver android:name=\"ks.geo.KsGeoPlugin\$GeoReceiver\" android:exported=\"false\" />\n    <receiver android:name=\"ks.geo.KsGeoPlugin\$BootReceiver\" android:exported=\"true\"><intent-filter><action android:name=\"android.intent.action.BOOT_COMPLETED\" /></intent-filter></receiver>\n    </application>#" $M
           grep -n "KsGeoPlugin\|BACKGROUND_LOCATION" $M android/app/src/main/java/*/*/*/MainActivity.java
+
+      - name: Home screen attendance widget
+        run: |
+          [ -f KsWidgetPlugin.java ] || exit 0
+          mkdir -p android/app/src/main/java/ks/widget android/app/src/main/res/layout android/app/src/main/res/xml
+          cp KsWidgetPlugin.java android/app/src/main/java/ks/widget/
+          python3 - <<'PY'
+          import glob
+          ma = glob.glob('android/app/src/main/java/**/MainActivity.java', recursive=True)[0]
+          j = open(ma, encoding='utf-8').read()
+          if 'KsWidgetPlugin' not in j:
+              assert 'super.onCreate(savedInstanceState);' in j
+              j = j.replace('super.onCreate(savedInstanceState);', 'registerPlugin(ks.widget.KsWidgetPlugin.class);\n    super.onCreate(savedInstanceState);', 1)
+              open(ma, 'w', encoding='utf-8').write(j)
+          A = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+          btn = lambda i, t, c: f'<TextView android:id="@+id/{i}" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:layout_margin="4dp" android:gravity="center" android:text="{t}" android:textColor="#FFFFFF" android:textStyle="bold" android:background="{c}"/>'
+          open('android/app/src/main/res/layout/ks_att_widget.xml', 'w').write(f'<LinearLayout {A} android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:padding="8dp" android:background="#1E1B4B"><TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="VCS Attendance" android:textColor="#FFFFFF" android:padding="4dp"/><LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">' + btn('ks_p', 'Present', '#16A34A') + btn('ks_a', 'Absent', '#DC2626') + btn('ks_h', 'Half', '#D97706') + '</LinearLayout></LinearLayout>')
+          open('android/app/src/main/res/xml/ks_att_info.xml', 'w').write(f'<appwidget-provider {A} android:minWidth="250dp" android:minHeight="100dp" android:targetCellWidth="4" android:targetCellHeight="2" android:updatePeriodMillis="0" android:initialLayout="@layout/ks_att_widget" android:resizeMode="horizontal|vertical" android:widgetCategory="home_screen"/>')
+          m = 'android/app/src/main/AndroidManifest.xml'
+          x = open(m, encoding='utf-8').read()
+          if 'ks_att_info' not in x:
+              x = x.replace('</application>', '<receiver android:name="ks.widget.KsWidgetPlugin$Widget" android:label="VCS Attendance" android:exported="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter><meta-data android:name="android.appwidget.provider" android:resource="@xml/ks_att_info"/></receiver></application>')
+              open(m, 'w', encoding='utf-8').write(x)
+          PY
 
       - name: Firebase (notifications when the app is closed)
         run: |
