@@ -464,11 +464,13 @@ module.exports = function makeWhatsApp(o) {
      When a message arrives from one of the numbers in WA_BOT_FROM (comma separated, default below) the linked WhatsApp replies with a menu:
        1 = Expense  (amount + note, then pick a category)      2 = Attendance  (1 = Present, 2 = Absent -> marked for today)
      Works only for the main admin's linked WhatsApp.  "0" / "menu" / "cancel" starts again.  A half-finished chat is forgotten after 10 minutes. */
-  const BOT_DEFAULT = String(env.WA_BOT_FROM || '96706492422').split(',').map(x => x.replace(/\D/g, '')).filter(Boolean);   // used until you save your own list in the app
+  const BOT_DEFAULT = String(env.WA_BOT_FROM || '9670692422').split(',').map(x => x.replace(/\D/g, '')).filter(Boolean);   // used until you save your own list in the app
   let botCfg = null;                                                   // { on, nums:[digits], bind:{ number: {acc, emp, label} } } - edited in the app (Deploy tab > WhatsApp helper)
   const botNorm = j => {
     j = j || {};
-    const nums = [...new Set((Array.isArray(j.nums) ? j.nums : BOT_DEFAULT).map(x => String(x).replace(/\D/g, '')).filter(x => x.length >= 8 && x.length <= 15))].slice(0, 20);
+    const fix = x => String(x).replace(/\D/g, '').replace(/^(91)?96706492422$/, '$19670692422');   // old typo (one extra 4) in the saved list
+    if (j.bind) j.bind = Object.fromEntries(Object.entries(j.bind).map(([k, v]) => [fix(k), v]));
+    const nums = [...new Set((Array.isArray(j.nums) ? j.nums : BOT_DEFAULT).map(fix).filter(x => x.length >= 8 && x.length <= 15))].slice(0, 20);
     const bind = {}; nums.forEach(n => { const b = j.bind && j.bind[n]; if (b && b.unl && !b.acc) bind[n] = { unl: true, acc: '', emp: '', label: 'New user', led: '' }; else if (b && b.acc) bind[n] = { acc: String(b.acc).slice(0, 60), emp: String(b.emp || '').slice(0, 60), label: String(b.label || '').slice(0, 90), led: String(b.led || '').trim().slice(0, 80) }; });
     return { on: j.on === undefined ? true : (j.on !== false && j.on !== 'false'), nums, bind };
   };
@@ -1519,6 +1521,7 @@ module.exports = function makeWhatsApp(o) {
     }
   }
 
+  const MENU5 = require('./wa-menu')({ botRun, botToday, botErr });
   const BOT_HI = /^help$/;                                              // ONLY the word "help" opens the menu
   async function botStep(s, jid, text, num, wm, vo = {}) {              // vo.voice = came from a voice note, vo.quiet = do not send the in-between question
     const to = jid;                                                     // answer in the very same chat the message came from
@@ -1556,7 +1559,10 @@ module.exports = function makeWhatsApp(o) {
       return sent;
     };
     { const cu = await botGet(), bu = bindOf(s, cu, num); if (bu.unl) return unlStep(s, jid, low, t, num, cur, say); }   // number added as "New user": only Login / Create account
-    if (BOT_HI.test(low)) return menu();
+    if (BOT_HI.test(low)) {
+      const b5 = bindOf(s, await botGet(), num); let nm; try { nm = await botRun(a => a.name || a.username || '', b5.acc || 'ADMIN'); } catch (e) { botState.delete(jid); return say('❌ ' + botErr(e)); }
+      const c5 = MENU5.start(); botState.set(jid, c5); return ask(c5, MENU5.text(nm));
+    }
     { const vk = /^voice key\s+(\S{20,})$/i.exec(t);                      // main admin: save the voice (Gemini) key once
       if (vk) { const b = bindOf(s, await botGet(), num); if ((b.acc || 'ADMIN') !== 'ADMIN') return say('❌ Ye sirf admin ke liye hai.');
         try { await VOX_KEY.set(vk[1]); } catch (e) { return say('❌ Key save nahi hui: ' + botErr(e)); }
@@ -1569,6 +1575,9 @@ module.exports = function makeWhatsApp(o) {
     const cfg = await botGet(), bd = bindOf(s, cfg, num), acc = bd.acc || 'ADMIN', wantEmp = bd.emp || '';   // this number belongs to ONE account (+ one employee): it can only touch that data
     const again = () => undefined;                                     // wrong number in the menu: stay quiet   // wrong answer inside a step: stay quiet (no "samajh nahi aaya" reply), the question above is still open
     const stop = (e, pre) => { botState.delete(jid); return say('❌ ' + pre + botErr(e)); };
+    if (cur.step === 'm5') return MENU5.step(cur, low, t, acc, { say, ask, end: () => botState.delete(jid), more: () => menu(),
+      file: (buf, fileName, caption) => s.sock.sendMessage(to, { document: buf, mimetype: 'application/pdf', fileName, caption }),
+      old: key => { botState.set(jid, { step: 'menu', at: Date.now(), opts: [key], prompt: '' }); return botStep(s, jid, '1', num, null); } });
     if (cur.step === 'vcsFile') return botVcsFile(s, jid, cur, wm, low);
     if (cur.step === 'vzipFile') return botVzip(s, jid, cur, wm, low);
     if (cur.step === 'ymlFile') return botVyml(s, jid, cur, wm, low);
