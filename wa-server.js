@@ -1521,7 +1521,7 @@ module.exports = function makeWhatsApp(o) {
     }
   }
 
-  const MENU5 = require('./wa-menu')({ botRun, botToday, botErr });
+  let MENU5 = null; try { MENU5 = require('./wa-menu')({ botRun, botToday, botErr }); } catch (e) { warn('WhatsApp menu file wa-menu.js', e && e.message); }   // missing -> old menu keeps working
   const BOT_HI = /^help$/;                                              // ONLY the word "help" opens the menu
   async function botStep(s, jid, text, num, wm, vo = {}) {              // vo.voice = came from a voice note, vo.quiet = do not send the in-between question
     const to = jid;                                                     // answer in the very same chat the message came from
@@ -1560,6 +1560,7 @@ module.exports = function makeWhatsApp(o) {
     };
     { const cu = await botGet(), bu = bindOf(s, cu, num); if (bu.unl) return unlStep(s, jid, low, t, num, cur, say); }   // number added as "New user": only Login / Create account
     if (BOT_HI.test(low)) {
+      if (!MENU5) return menu();
       const b5 = bindOf(s, await botGet(), num); let nm; try { nm = await botRun(a => a.name || a.username || '', b5.acc || 'ADMIN'); } catch (e) { botState.delete(jid); return say('❌ ' + botErr(e)); }
       const c5 = MENU5.start(); botState.set(jid, c5); return ask(c5, MENU5.text(nm));
     }
