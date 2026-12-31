@@ -3,7 +3,7 @@
   'use strict';
   /* key, name, view ids, opener functions */
   window.FN_EXTRA = [['chat','💬 Chat',['chat','livechat']],['whatsapp','🟢 WhatsApp',['whatsapp']],['telegram','✈️ Telegram',['telegram']],['mail','📧 Mail',['mail']],
-    ['stocks','📈 Stock',['stocks'],['stockListOpen']],['stockcount','🔢 Stock count',['stockcount']],['catalog','🛒 Catalog',['catalog']],['metro','🚇 Metro',[],['metroOpen']],
+    ['stockcount','🔢 Stock count',['stockcount']],['catalog','🛒 Catalog',['catalog']],['metro','🚇 Metro',[],['metroOpen']],
     ['flow','🔁 Flow',[],['flowOpen']],['auto','🤖 Auto',[],['autoOpen']],['websites','🌐 Websites',['websites']],['ytdl','⬇️ YT download',['ytdl']],['pdf','🖼️ PDF tools',['pic2pdf','pdf2pics']],
     ['status','⭕ Status',['statuses']],['ai','✨ AI',['aitab']],['ftp','📁 FTP',['ftp']],['records','🗂️ Records',['records']],['everyday','📅 Everyday task',['everyday']]];
   var off = [], last = 0;

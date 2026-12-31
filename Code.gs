@@ -275,6 +275,7 @@ function route_(req) {
     touchSeen_(CTX.uid);                       // every request counts as "online" (chat presence)
     if (!CTX.viewing) expiredGate_(CTX.uid, a, req);   // 24 h trial over -> only login / reading / messaging an admin still work
     if (NEED[a]) need_(NEED[a]);
+    uaGate_(a, req);
     if (ADMIN_ONLY[a]) needAdmin_();
     if (USER_MGR[a]) needUserMgr_();
     // Only an admin deletes ledger / expense entries directly. Everybody else asks (requestDelete) and the main admin approves in the VCS Management chat.
@@ -292,6 +293,7 @@ function route_(req) {
     var jr = (ACTIVITY_LABEL_[a] && typeof JR_begin_ === 'function') ? JR_begin_() : false;   // start noting which rows this action changes
     switch (a) {
       case 'setup':             return setup_(req);
+      case 'uaGet': case 'uaSave': case 'waTxtGet': case 'waTxtSave': return uaRoute_(a, req);
       case 'logout':            CacheService.getScriptCache().remove('tok_' + req.token); markOffline_(CTX.uid); return { ok: true };
       case 'getAll':            return { ok: true, data: getAll_() };
       case 'setAttendance':     out = setAttendance_(req); break;
@@ -517,6 +519,27 @@ function tsStr_(v) {
 // ---------- ACCOUNTS ----------
 // Main admin  = the Username / Password in the Settings sheet (id 'ADMIN')  -> your existing login keeps working.
 // Everyone else = rows of the Users sheet.
+function uaAll_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('UACC') || '{}') || {}; } catch (e) { return {}; } }
+function uaApply_(u) {   // per-user Dikhe / Add / Edit / Delete ticks
+  if (u.role === 'admin') return u;
+  var x = uaAll_()[u.id] || {}; u.ua = x;
+  Object.keys(x).forEach(function (s) { var f = x[s]; if (f.v === false) u.perms[s] = 'none'; else if (u.perms[s] === 'edit' && f.a === false && f.e === false && f.d === false) u.perms[s] = 'view'; });
+  return u;
+}
+function uaGate_(a, req) {
+  if (CTX.role === 'admin' || CTX.viewing) return;
+  var sec = a === 'requestDelete' ? (String(req.kind).indexOf('lic') === 0 ? 'lic' : 'exp') : NEED[a]; if (!sec) return;
+  var op = /^(delete|requestDelete)|Del$/.test(a) ? 'd' : /^add/.test(a) ? 'a' : 'e';
+  if (((uaAll_()[CTX.uid] || {})[sec] || {})[op] === false) fail_('Admin ne is kaam ki permission band ki hai.', 'PERM');
+}
+function uaRoute_(a, req) {
+  if (CTX.uid !== 'ADMIN') fail_('Only the main admin can do this.', 'PERM');
+  var P = PropertiesService.getScriptProperties();
+  if (a === 'uaGet') return { ok: true, access: uaAll_(), users: readUsers_().filter(function (u) { return u.role !== 'admin'; }).map(function (u) { return { id: u.id, name: u.name || u.username }; }) };
+  if (a === 'uaSave') { var all = uaAll_(); all[String(req.id)] = JSON.parse(req.data); P.setProperty('UACC', JSON.stringify(all)); return { ok: true }; }
+  if (a === 'waTxtSave') { var j = String(req.data || '[]'); if (j.length > 8000) fail_('Bahut zyada reply rules.'); JSON.parse(j); P.setProperty('WA_TXT', j); return { ok: true }; }
+  return { ok: true, rules: JSON.parse(P.getProperty('WA_TXT') || '[]'), recent: globalThis.WA_RECENT || [] };
+}
 function getAccount_(id, s) {
   if (id === SYS_ID) return sysAccount_();
   if (id === 'ADMIN') {
@@ -525,7 +548,8 @@ function getAccount_(id, s) {
              email: String(v.email || ''), role: 'admin', active: true, perms: fullPerms_(), needLoc: false, payDue: '', row: 0, created: '', lastLogin: '', createdBy: '', see: [],
              avatar: String(PropertiesService.getScriptProperties().getProperty('AVATAR_ADMIN') || '') };
   }
-  return readUsers_().filter(function (x) { return x.id === id; })[0] || null;
+  var u = readUsers_().filter(function (x) { return x.id === id; })[0];
+  return u ? uaApply_(u) : null;
 }
 function readUsers_() {
   var sh = getSheet_('USERS'), last = sh.getLastRow(), out = [];

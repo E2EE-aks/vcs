@@ -1522,10 +1522,15 @@ module.exports = function makeWhatsApp(o) {
   }
 
   let MENU5 = null; try { MENU5 = require('./wa-menu')({ botRun, botToday, botErr }); } catch (e) { warn('WhatsApp menu file wa-menu.js', e && e.message); }   // missing -> old menu keeps working
+  async function botText(t) {                                        // admin's own wording (Profile > WhatsApp reply badlo)
+    const recent = globalThis.WA_RECENT = globalThis.WA_RECENT || [];
+    if (!recent.includes(t)) { recent.unshift(t); recent.length = Math.min(recent.length, 40); }
+    try { const rules = JSON.parse((await withWb(() => PROPS().getProperty('WA_TXT'))) || '[]'); return rules.reduce((x, r) => x.split(r.from).join(r.to), t); } catch (e) { return t; }
+  }
   const BOT_HI = /^help$/;                                              // ONLY the word "help" opens the menu
   async function botStep(s, jid, text, num, wm, vo = {}) {              // vo.voice = came from a voice note, vo.quiet = do not send the in-between question
     const to = jid;                                                     // answer in the very same chat the message came from
-    const say = async t => { if (vo.quiet && !/^❌/.test(t)) return; await new Promise(r => setTimeout(r, 700)); return s.sock.sendMessage(to, { text: t }); };
+    const say = async t => { if (vo.quiet && !/^❌/.test(t)) return; await new Promise(r => setTimeout(r, 700)); return s.sock.sendMessage(to, { text: await botText(t) }); };
     const t = String(text || '').trim(); let low = t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
     let cur = botState.get(jid); if (cur && Date.now() - cur.at > BOT_TTL) { cur = null; botState.delete(jid); }
     const ask = (c, m) => { c.prompt = m; return say(m); };            // remember the question, so a wrong answer just repeats it
@@ -2489,7 +2494,7 @@ module.exports = function makeWhatsApp(o) {
       if (a === 'fnSet') { fm[String(req.id)] = [].concat(req.off || []).map(String).slice(0, 40); await withWb(() => PROPS().setProperty('FN_OFF', JSON.stringify(fm))); }
       return { ok: true, off: fm[String(req.id)] || [] };
     }
-    if ((/^wa[A-Z]/.test(a) && offList.includes('whatsapp')) || (/^(stockList|px)/.test(a) && offList.includes('stocks'))) fail('You do not have access to this feature.');
+    if ((/^wa[A-Z]/.test(a) && offList.includes('whatsapp')) ) fail('You do not have access to this feature.');
     // extra sender numbers (main admin only): slot 2 and 3 are separate WhatsApp logins
     const slot = owner === 'ADMIN' && ['waStatus', 'waPair', 'waLogout', 'waContacts'].includes(a) ? Number(req.slot) || 1 : 1;
     const uid = sid(owner, slot), s = st(uid);

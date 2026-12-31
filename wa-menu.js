@@ -103,8 +103,8 @@ module.exports = ({ botRun, botToday, botErr }) => {
       if (c.at5 === 'op') {
         const op = OPS[n - 1] && OPS[n - 1][0]; if (!op) return;
         if (op === 'more') return h.more();
-        const perms = await botRun(a => a.perms || {}, acc);
-        c.op = op; c.cats = CATS[op].filter(k => can(op, E[k]) && (!E[k].sec || perms[E[k].sec] === 'edit' || (!writes(op) && perms[E[k].sec] === 'view')));
+        const me = await botRun(a => a, acc), perms = me.perms || {}, flag = { rec: 'a', new: 'a', edit: 'e', del: 'd', pdf: 'v' }[op];
+        c.op = op; c.cats = CATS[op].filter(k => can(op, E[k]) && ((me.ua || {})[E[k].sec] || {})[flag] !== false && (!E[k].sec || perms[E[k].sec] === 'edit' || (!writes(op) && perms[E[k].sec] === 'view')));
         if (!c.cats.length) return done('Is account me iske liye permission nahi hai.');
         c.at5 = 'cat'; return list('*' + OPS[n - 1][1] + '* — kis ka?', c.cats.map(k => E[k].name));
       }

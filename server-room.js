@@ -1,7 +1,7 @@
 /* VCS Server Room (main admin): real file sizes from the server, pie chart, recent use and how features connect. */
 (function(){
   'use strict';
-  var EXTRA = [['🚇 Metro',['metro-view.js','metro-auto.js','metro-lines.js','KsMetroPlugin.java'],'metro'],['🔋 Battery',['battery.js','KsBattPlugin.java'],'batt'],['🤖 Auto',['auto-view.js','auto-server.js'],'^auto'],['🏢 Server Room',['server-room.js'],'^serverRoom']];
+  var EXTRA = [['🚇 Metro',['metro-view.js','metro-auto.js','metro-lines.js','KsMetroPlugin.java'],'metro'],['🤖 Auto',['auto-view.js','auto-server.js'],'^auto'],['🏢 Server Room',['server-room.js'],'^serverRoom']];
   function feats(){ return (typeof DEP_FN !== 'undefined' ? DEP_FN : []).concat(EXTRA); }
   function featOfFile(f){ var n = f.split('/').pop(), x = feats().find(function(g){ return g[1].indexOf(f) >= 0 || g[1].indexOf(n) >= 0; }); return x ? x[0] : /^(app\.js|server\.js|Code\.gs|style\.css|index\.html|sw\.js|gas-shim\.js|package\.json)$/.test(f) ? '🧠 Core app' : '📄 Other'; }
   /* recently used: noted on this phone, only for things done right after a tap (background refresh does not count) */

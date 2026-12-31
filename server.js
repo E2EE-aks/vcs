@@ -959,7 +959,7 @@ function makeApp(store, env) {
 
   // ---------- Deploy tab (main admin only): publish updated files to GitHub; Render auto-deploys from the branch ----------
   // Needs env vars on Render:  GITHUB_TOKEN (fine-grained token, Contents: read & write on ONE repo), GITHUB_REPO ("owner/name"), optional GITHUB_BRANCH (default main).
-  const DEPLOY_ACTIONS = new Set(['deployStatus', 'deployRepos', 'deployFiles', 'deployUpload', 'deployHistory', 'deployRestore', 'deployProgress', 'deployDownload', 'deployZip', 'renderStatus', 'renderDeploy', 'deployDone', 'verFiles', 'verBuild', 'verClone', 'verList', 'verTicket', 'verDelete']);
+  const DEPLOY_ACTIONS = new Set(['deployStatus', 'deployRepos', 'deployFiles', 'deployUpload', 'deployHistory', 'deployRestore', 'deployProgress', 'deployDownload', 'deployZip', 'renderStatus', 'renderDeploy', 'deployDone', 'depUnused', 'depRemove', 'verFiles', 'verBuild', 'verClone', 'verList', 'verTicket', 'verDelete']);
   const GH = { repo: String(env.GITHUB_REPO || '').trim(), branch: String(env.GITHUB_BRANCH || 'main').trim(), token: String(env.GITHUB_TOKEN || '').trim() };
   const DEP_BACKEND = /^(server\.js|code\.gs|package\.json|google-store\.js|gas-shim\.js)$/i;   // changing these changes the server itself (only a warning in the app, never blocks)
   const DEP_MAX = 25 * 1024 * 1024, DEP_TOTAL = 60 * 1024 * 1024, DEP_FILES = 300, CLONE_MAX = 95 * 1024 * 1024;   // CLONE_MAX: apk/zip in clone-src/ (GitHub itself refuses files over 100 MB)   // generous limits: any file type (text or binary), many files
@@ -1214,12 +1214,25 @@ function makeApp(store, env) {
     const a = req.action, ready = !!(GH.repo && GH.token);
     if (a === 'deployStatus') return { ok: true, configured: ready, repo: GH.repo, branch: GH.branch };
     if (a === 'renderStatus' || a === 'renderDeploy') return renderRoute(a, req, ready);
-    if (a === 'deployDone') {                      // the LAST deploy of an upload is live: save a new stamp - browsers clear their saved copy once when they see it change
+    if (a === 'deployDone', 'depUnused', 'depRemove') {                      // the LAST deploy of an upload is live: save a new stamp - browsers clear their saved copy once when they see it change
       const stamp = String(Date.now());
       globalThis.PropertiesService.getScriptProperties().setProperty('DEPLOY_STAMP', stamp);
       return { ok: true, stamp };
     }
     if (!ready) globalThis.fail_('GitHub is not connected yet. Add GITHUB_TOKEN and GITHUB_REPO on Render first.', 'NOGH');
+  if (a === 'depUnused' || a === 'depRemove') {   // files on GitHub that no code refers to
+    const dir = __dirname, texts = fs.readdirSync(dir).concat(fs.existsSync(path.join(dir, 'workflows')) ? ['workflows/build-apk.yml'] : [])
+      .filter(f => /\.(js|html|json|css|yml)$/.test(f) && !/\(\d+\)/.test(f) && !/^(battery\.js)$/.test(f))
+      .map(f => { try { return [f, fs.readFileSync(path.join(dir, f), 'utf8')]; } catch (e) { return [f, '']; } });
+    const used = n => { const stem = n.replace(/\.js$/, ''); return texts.some(([f, t]) => f !== n && (t.includes(n) || t.includes("'./" + stem + "'"))); };
+    const br = encodeURIComponent(GH.branch), tree = await gh('GET', '/git/trees/' + br + '?recursive=1');
+    const files = (tree.tree || []).filter(x => x.type === 'blob' && !x.path.includes('/') && (/^(battery\.js|KsBattPlugin\.java)$/.test(x.path) || /\(\d+\)\.\w+$/.test(x.path) || (/\.(js|css)$/.test(x.path) && !/^(server|sw)\.js$/.test(x.path) && !used(x.path))))
+      .map(x => ({ path: x.path, sha: x.sha, onServer: fs.existsSync(path.join(dir, x.path)) }));
+    if (a === 'depUnused') return { ok: true, files };
+    const hit = files.find(f => f.path === req.path); if (!hit) globalThis.fail_('Ye file delete list me nahi hai.', 'PERM');
+    await gh('DELETE', '/contents/' + encodeURIComponent(hit.path), { message: 'Remove unused file ' + hit.path, sha: hit.sha, branch: GH.branch });
+    return { ok: true };
+  }
     const S0 = globalThis.readSettings_().values, acc = globalThis.getAccount_('ADMIN', S0) || {};
     const ctx = { uid: 'ADMIN', username: acc.username || 'admin', name: acc.name || '' };
     if (a === 'deployRepos') {                     // every repository this token can write to (for the "which repository?" choice)
@@ -1662,29 +1675,6 @@ function makeApp(store, env) {
     metroAt = Date.now();
     return { ok: true, sent: true };
   }
-  // ---------- battery alert: charger connected / battery full -> WhatsApp message to the alert number ----------
-  const battLast = { plug: 0, full: 0, test: 0 };
-  async function battRoute(r) {
-    const uid = globalThis.checkToken_(r.token); if (!uid) globalThis.fail_('Session expired. Please log in again.', 'AUTH');
-    if (uid !== 'ADMIN') globalThis.fail_('Only the main admin can use this.', 'PERM');
-    const kind = ['plug', 'full', 'test'].includes(r.kind) ? r.kind : '';
-    if (!kind) globalThis.fail_('Unknown battery alert.', 'BATT');
-    if (Date.now() - battLast[kind] < (kind === 'full' ? 10 * 60000 : 30000)) return { ok: true, repeat: true };   // the phone retries: never send the same alert twice in a row
-    if (!WA.isOpen('ADMIN')) globalThis.fail_('WhatsApp connected nahi hai.', 'VCSWA');
-    const to = await vwTo(); if (!to) globalThis.fail_('Alert number set nahi hai.', 'VCSWA');
-    const lv = Number(r.level), pct = lv >= 0 && lv <= 100 ? Math.round(lv) + '%' : '';
-    const dev = String(r.device || '').replace(/[^\w .\-]/g, '').slice(0, 40).trim();
-    const n = attNow();
-    const head = kind === 'plug' ? '🔌 *Charger connect ho gaya*' : kind === 'full' ? '🔋 *Battery full ho gayi (100%)* ✅\nCharger nikaal do' : '🔋 *Battery alert test* ✅';
-    await WA.sendText('ADMIN', to, head + (pct && kind !== 'full' ? '\n🔋 Battery: ' + pct : '') + (dev ? '\n📱 ' + dev : '') + '\n📅 ' + n.date + '  🕒 ' + n.hm + ' IST');
-    battLast[kind] = Date.now();
-    return { ok: true, sent: true };
-  }
-  const fastBatt = body => {
-    let r; try { r = JSON.parse(body); } catch (e) { return null; }
-    if (!r || r.action !== 'battAlert') return null;
-    return Promise.resolve().then(() => battRoute(r)).catch(errOut);
-  };
   async function metroTripRoute(r) {
     if (r.kind === 'start') return { ok: true, sent: true, skipped: true };   // sirf 500 m wala message
     const uid = globalThis.checkToken_(r.token); if (!uid) globalThis.fail_('Session expired. Please log in again.', 'AUTH');
@@ -2173,12 +2163,6 @@ function makeApp(store, env) {
     if (!r || !AUTO.actions.has(r.action)) return null;
     return Promise.resolve().then(() => AUTO.route(r)).catch(errOut);
   };
-  const STOCK = require('./stock-server')({ warn, withWb: fn => withWb(fn), WA, PUSH });   // Stocks tab: watchlist + WhatsApp up/down alerts (see stock-server.js)
-  const fastStock = body => {
-    let r; try { r = JSON.parse(body); } catch (e) { return null; }
-    if (!r || !STOCK.actions.has(r.action)) return null;
-    return Promise.resolve().then(() => STOCK.route(r)).catch(errOut);
-  };
   const RTC = require('./rtc-server')({ warn });                                     // FTP tab: phone-to-phone handshake (see rtc-server.js)
   const fastRtc = body => {
     let r; try { r = JSON.parse(body); } catch (e) { return null; }
@@ -2204,7 +2188,7 @@ function makeApp(store, env) {
   };
   const handle0 = body => {
     const tr = live.begin(body), fin = r => { live.end(tr, r); return r; }, crash = e => { live.end(tr, { ok: false, code: 'CRASH', error: e && e.message }, true); throw e; };
-    const fast = live.within(tr, () => fastExp(body) || fastCall(body) || fastLive(body) || fastMail(body) || fastPayShot(body) || fastTg(body) || fastWa(body) || fastYt(body) || fastPush(body) || fastSites(body) || fastFlow(body) || fastAuto(body) || fastTools(body) || fastStock(body) || fastVw(body) || fastMetro(body) || fastBatt(body) || fastRtc(body) || fastTr(body) || fastRingtone(body));
+    const fast = live.within(tr, () => fastExp(body) || fastCall(body) || fastLive(body) || fastMail(body) || fastPayShot(body) || fastTg(body) || fastWa(body) || fastYt(body) || fastPush(body) || fastSites(body) || fastFlow(body) || fastAuto(body) || fastTools(body) || fastVw(body) || fastMetro(body) || fastRtc(body) || fastTr(body) || fastRingtone(body));
     if (fast) { live.started(tr); return fast.then(fin, crash); }                         // fast lane: never waits behind sheet saves
     const job = () => live.within(tr, () => { live.started(tr); return run(body); });
     return (chain = chain.then(job, job)).then(fin, crash);

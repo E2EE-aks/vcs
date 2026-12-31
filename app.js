@@ -1927,7 +1927,6 @@ const DEP_FN = [
   ['📞 Calls / Ludo', ['call.html','rtc-server.js','KsRingPlugin.java','ringtone.ogg'], '^call|[a-z]Call\\b|webrtc|ludo|^ld[A-Z]|caller|receiver'],
   ['🟢 WhatsApp', ['wa-server.js','wa-view.js','wa-tools.js'], 'whatsapp|^wa[A-Z_]'],
   ['✈️ Telegram', ['tg-server.js','tg-view.js'], 'telegram|^tg[A-Z_]'],
-  ['📈 Stock (market)', ['stock-server.js','stock-view.js'], 'stock(?!.?count)'],
   ['🔢 Stock Count', ['stock-count.js'], 'stock.?count'],
   ['🗂️ Catalog', ['catalog.js'], 'catalog'],
   ['▶️ YT Download', ['yt-server.js','yt-dl-view.js','dl-server.js'], '^yt[A-Z_]|youtube'],
@@ -5180,7 +5179,8 @@ function vSettingsGrid(){
   if (isAdmin() && window.lcCard) grid.insertAdjacentHTML('beforeend', lcCard());
   if (isAdmin()) grid.insertAdjacentHTML('beforeend', sessCard());
   if (isAdmin()) grid.insertAdjacentHTML('beforeend', dnsCard());
-  if (S.me && S.me.primary && window.battCard) grid.insertAdjacentHTML('beforeend', battCard());
+  if (S.me && S.me.primary && window.unusedCard) grid.insertAdjacentHTML('beforeend', unusedCard());
+  if (S.me && S.me.primary && window.accessCards) grid.insertAdjacentHTML('beforeend', accessCards());
   if (S.me && S.me.primary) grid.insertAdjacentHTML('beforeend', liveCard());
   if (S.me && S.me.primary) grid.insertAdjacentHTML('beforeend', driveCard());
   if (S.me && S.me.primary) grid.insertAdjacentHTML('beforeend', histCard());
@@ -5229,7 +5229,7 @@ function statusCardHtml(){            // the "Attendance status codes" card (adm
 }
 
 /* ---------- Settings hub: one tile per card, tap a tile to open it ---------- */
-const SET_MATCH = [['batt','Battery alert'],['dns','DNS lock'],['hist','Change history'],['sess','Stay signed in'],['photo','Profile photo'],['theme','Appearance'],['users','Users & access'],['groups','Groups'],['emps','Employees'],['general','General'],['security','Login & security'],['bio','Fingerprint'],['status','Attendance status codes'],['cats','Expense categories'],['export','Data & export'],['vcsproc','VCS Processing'],['drive','Google Drive'],['activity','Activity log'],['trash','Trash'],['dchat','Daily Chats'],['smart','Smart options'],['login','Login page'],['bbar','Bottom bar'],['qside','Quick sidebar']];
+const SET_MATCH = [['unused','Unnecessary files'],['dns','DNS lock'],['hist','Change history'],['sess','Stay signed in'],['photo','Profile photo'],['theme','Appearance'],['users','Users & access'],['groups','Groups'],['emps','Employees'],['general','General'],['security','Login & security'],['bio','Fingerprint'],['status','Attendance status codes'],['cats','Expense categories'],['export','Data & export'],['vcsproc','VCS Processing'],['drive','Google Drive'],['activity','Activity log'],['trash','Trash'],['dchat','Daily Chats'],['smart','Smart options'],['login','Login page'],['bbar','Bottom bar'],['qside','Quick sidebar']];
 const SET_DEF = {
   batt:['🔋','Battery alert','WhatsApp message when charger is connected and battery is full'],
   dns:['🌐','DNS lock','Hide chosen options unless AdGuard / your DNS is active'],
@@ -5259,7 +5259,7 @@ const SET_DEF = {
 const SET_GROUPS = [
   ['Account & security', ['photo','security','sess','bio']],
   ['Customize', ['theme','bbar','qside','login','smart','general']],
-  ['Version Control System -OS', ['emps','users','dns','batt','groups','vcsproc','export','drive','activity','hist','trash','dchat']]
+  ['Version Control System -OS', ['emps','users','dns','unused','groups','vcsproc','export','drive','activity','hist','trash','dchat']]
 ];
 function setHint(k){
   try {
