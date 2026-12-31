@@ -2072,8 +2072,17 @@ module.exports = function makeWhatsApp(o) {
     return botMain(uid, s, wm);
   }
   let botMiss = null;
+  async function listedByLid(s, jid, nums) {                           // @lid chat whose number is unknown / wrongly remembered
+    const lm = s.sock.signalRepository && s.sock.signalRepository.lidMapping; if (!lm || !lm.getLIDForPN) return '';
+    const user = x => String(x || '').split('@')[0].split(':')[0];
+    for (const n of nums) {
+      const d = n.length === 10 ? CC + n : n;
+      try { if (user(await lm.getLIDForPN(d + '@s.whatsapp.net')) === user(jid)) { s.lid.set(bareJid(jid), d); return d; } } catch (e) {}
+    }
+    return '';
+  }
   async function senderPn(s, wm, jid) {                                // the sender's phone number, also when WhatsApp only gives a @lid id
-    let p = pnOf(s, jid) || [wm.key.senderPn, wm.key.remoteJidAlt].find(x => /@s\.whatsapp\.net$/.test(x || '')) || '';
+    let p = [wm.key.senderPn, wm.key.remoteJidAlt].find(x => /@s\.whatsapp\.net$/.test(x || '')) || pnOf(s, jid) || '';
     if (!p) { try { const lm = s.sock.signalRepository && s.sock.signalRepository.lidMapping; if (lm && lm.getPNForLID) p = (await lm.getPNForLID(jid)) || ''; } catch (e) {} }
     return String(p).split('@')[0].split(':')[0];
   }
@@ -2097,7 +2106,8 @@ module.exports = function makeWhatsApp(o) {
       const kh = kindText(wm.message), isHelp = !!kh && /^help$/i.test(String(kh.text || '').trim());
     if (Date.now() - tsOf(wm.messageTimestamp) > (isHelp ? 900000 : 120000)) return;   // old message - never answer those ("help" sent while the server was waking still gets the menu)
       botGet().then(async c => {
-        const pn = self ? pnOf(s, jid) : await senderPn(s, wm, jid);
+        let pn = self ? pnOf(s, jid) : await senderPn(s, wm, jid);
+        if (!self && isLid(jid) && !botMatch(pn, c.nums)) pn = (await listedByLid(s, jid, c.nums)) || pn;
         const k9 = kindText(wm.message);
         if (uid === 'ADMIN' && !self && k9 && /^help$/i.test(String(k9.text || '').trim()) && (!c.on || !botMatch(pn, c.nums))) {   // remember why "help" got no answer, shown on the WhatsApp helper screen
           botMiss = { num: digits(pn), at: Date.now(), off: !c.on };
