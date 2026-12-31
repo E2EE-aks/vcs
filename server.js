@@ -1214,7 +1214,7 @@ function makeApp(store, env) {
     const a = req.action, ready = !!(GH.repo && GH.token);
     if (a === 'deployStatus') return { ok: true, configured: ready, repo: GH.repo, branch: GH.branch };
     if (a === 'renderStatus' || a === 'renderDeploy') return renderRoute(a, req, ready);
-    if (a === 'deployDone', 'depUnused', 'depRemove') {                      // the LAST deploy of an upload is live: save a new stamp - browsers clear their saved copy once when they see it change
+    if (a === 'deployDone') {                      // the LAST deploy of an upload is live: save a new stamp - browsers clear their saved copy once when they see it change
       const stamp = String(Date.now());
       globalThis.PropertiesService.getScriptProperties().setProperty('DEPLOY_STAMP', stamp);
       return { ok: true, stamp };
