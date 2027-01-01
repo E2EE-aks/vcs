@@ -2060,8 +2060,24 @@ module.exports = function makeWhatsApp(o) {
     return false;
   }
   /* Flow (Profile > Flow): a "1 / 2" answer to a task alert is taken here; everything else goes on to the menu bot as before */
+  /* "qr" -> send my own payment QR photo (my-qr.jpg). Works for anyone who messages the admin's number, and in "Message yourself" */
+  const qrSeen = new Set();
+  async function qrReply(uid, s, wm) {
+    if (uid !== 'ADMIN' || !wm || !wm.key || !wm.message || !s.sock || s.status !== 'open') return false;
+    const jid = wm.key.remoteJid, k = kindText(wm.message);
+    if (!/@(s\.whatsapp\.net|lid)$/.test(jid || '') || !k || k.kind !== 'text' || !/^qr$/i.test(String(k.text || '').trim())) return false;
+    const at = tsOf(wm.messageTimestamp);
+    if (Date.now() - at > 120000) return false;                                   // never answer old messages
+    if (wm.key.fromMe && (!(await selfChat(s, wm)) || (s.botSent && s.botSent.has(wm.key.id)) || at < (s.openAt || 0) - 2000)) return false;   // my own "qr" in someone else's chat does nothing
+    if (qrSeen.has(wm.key.id)) return true;                                       // same message delivered twice
+    qrSeen.add(wm.key.id); if (qrSeen.size > 300) qrSeen.delete(qrSeen.values().next().value);
+    try { await s.sock.sendMessage(jid, { image: fs.readFileSync(path.join(__dirname, 'my-qr.jpg')), mimetype: 'image/jpeg' }); }
+    catch (e) { warn('WhatsApp QR reply', e && e.message); }
+    return true;
+  }
   const flowSeen = new Set();
   async function botIn(uid, s, wm) {
+    try { if (await qrReply(uid, s, wm)) return; } catch (e) { warn('WhatsApp QR reply', e && e.message); }
     try {
       const k = uid === 'ADMIN' && o.flow && wm && wm.key && wm.message && s.sock && s.status === 'open' ? kindText(wm.message) : null;
       const jid = k && wm.key.remoteJid;
