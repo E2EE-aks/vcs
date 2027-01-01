@@ -4598,9 +4598,35 @@ function vLic(){
       <span style="flex:1"></span>
       <span class="lic-fs" title="Premium text size"><button type="button" class="btn ghost sm" onclick="licFs(-10)" aria-label="Premium text smaller">A−</button><b id="licFsV">${window.ksMy ? ksMy.get('licfs') : 100}%</b><button type="button" class="btn ghost sm" onclick="licFs(10)" aria-label="Premium text bigger">A+</button></span>
       <button class="btn soft" onclick="licExport('xlsx')">⬇ Excel</button><button class="btn soft" onclick="licExport('pdf')">⬇ PDF</button>
+      ${can('lic') ? `<button class="btn soft" onclick="licBackupFile()">💾 Backup</button><button class="btn soft" onclick="licRestoreFile()">♻️ Restore</button>` : ''}
       <button class="btn ghost" onclick="licFieldsEdit()" title="Add or rename your own extra details for every policy">⚙ Extra fields</button>
       <button class="btn" onclick="licForm()">＋ Add policy</button></div>${licStatusChips()}${licChips()}${licTableBar()}</div>
     <div id="licList">${licListHtml()}</div>`;
+}
+async function licBackupFile(){
+  try{
+    let off = 0, total = 1, r; const items = [];
+    while (off < total){ r = await api('licBackup', { offset:off }); total = r.total; if (!r.items.length) break; items.push(...r.items); off += r.items.length; }
+    if (!items.length) return toast('Backup ke liye koi policy nahi hai');
+    const url = URL.createObjectURL(new Blob([JSON.stringify({ type:'lic-backup', v:1, fields:r.fields, groups:r.groups, items })], { type:'application/json' }));
+    const a = document.createElement('a'); a.href = url; a.download = 'lic-backup-' + new Date().toLocaleDateString('en-CA') + '.json';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+    toast(items.length + ' policy ka backup ban gaya');
+  }catch(e){ handleErr(e); }
+}
+function licRestoreFile(){
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+  inp.onchange = async () => {
+    let d; try { d = JSON.parse(await inp.files[0].text()); } catch { return toast('File padhi nahi gayi'); }
+    if (!d || d.type !== 'lic-backup' || !Array.isArray(d.items)) return toast('Ye LIC backup file nahi hai');
+    let added = 0, skipped = 0, failed = 0;
+    for (const item of d.items){
+      try { const r = await api('licRestore', { item, fields:d.fields, groups:d.groups }); r.added ? added++ : skipped++; }
+      catch(e){ failed++; }
+    }
+    toast(added + ' policy add hui, ' + skipped + ' pehle se thi' + (failed ? ', ' + failed + ' fail' : '') + '. Page refresh karo');
+  };
+  inp.click();
 }
 function licSearch(v){            // only the list is redrawn (the search box is never rebuilt, so the keyboard stays open)
   S.lic.q = v; clearTimeout(window._lict);

@@ -159,7 +159,7 @@ function fail_(msg, code) {
   throw e;
 }
 
-var WRITE_ACTIONS = {
+var WRITE_ACTIONS = { licRestore: 1,
   historyRestore: 1, saveLoginCfg: 1, saveDnsGate: 1, evSaveTasks: 1, evMark: 1, recSave: 1, catSave: 1, catPicSave: 1, stkSave: 1,
   setup: 1, setAttendance: 1, geoMark: 1, geoPlaceSave: 1, geoPlaceDel: 1, saveSettings: 1, saveStatuses: 1, changeCredentials: 1,
   addExpense: 1, updateExpense: 1, deleteExpense: 1,
@@ -184,7 +184,7 @@ var NEED = {
   addWork: 'work', updateWork: 'work', deleteWork: 'work',
   addPw: 'pw', updatePw: 'pw', deletePw: 'pw',
   addLink: 'link', updateLink: 'link', deleteLink: 'link',
-  addLic: 'lic', updateLic: 'lic', deleteLic: 'lic', saveLicFields: 'lic', saveLicGroup: 'lic', deleteLicGroup: 'lic', setLicGroup: 'lic', setLicPaid: 'lic',
+  licBackup: 'lic', licRestore: 'lic', addLic: 'lic', updateLic: 'lic', deleteLic: 'lic', saveLicFields: 'lic', saveLicGroup: 'lic', deleteLicGroup: 'lic', setLicGroup: 'lic', setLicPaid: 'lic',
   addVcs: 'vcs', updateVcs: 'vcs',
   addRack: 'rack', updateRack: 'rack', deleteRack: 'rack', saveRackRows: 'rack', saveRackCats: 'rack', saveRackFields: 'rack', saveRackData: 'rack', saveRackPresets: 'rack',
   addEmployee: 'emp', updateEmployee: 'emp', deleteEmployee: 'emp',
@@ -366,6 +366,8 @@ function route_(req) {
       case 'deleteLicGroup':    out = deleteLicGroup_(req); break;
       case 'setLicGroup':       out = setLicGroup_(req); break;
       case 'setLicPaid':        out = setLicPaid_(req); break;
+      case 'licBackup':         return licBackup_(req);
+      case 'licRestore':        out = licRestore_(req); break;
       case 'addLic':            out = addLic_(req); break;
       case 'updateLic':         out = updateLic_(req); break;
       case 'deleteLic':         out = deleteLic_(req); break;
@@ -3083,6 +3085,48 @@ function findLicRow_(sh, id) {
   var v = sh.getRange(2, 7, last - 1, 2).getValues();            // ID, Owner
   for (var i = 0; i < v.length; i++) if (String(v[i][0]) === String(id) && ownerOf_(v[i][1]) === CTX.owner) return i + 2;
   return -1;
+}
+// ---------- LIC backup / restore (JSON file). A few policies per request, because photos are big ----------
+function licBackup_(req) {
+  var all = readLic_(), from = Math.max(0, Number(req.offset) || 0), sh = licSheet_();
+  function full(row, col) { return sh.getRange(row, col + 1, 1, PIC_CHUNKS).getValues()[0].join(''); }
+  var items = all.slice(from, from + 4).map(function (x) {
+    var row = findLicRow_(sh, x.id);
+    if (x.pic) x.picFull = full(row, 16);
+    x.ppFull = (x.pp || []).map(function (t, i) { return t ? full(row, licPpCol_(i + 1)) : ''; });
+    return x;
+  });
+  return { ok: true, items: items, total: all.length, fields: readLicFields_(), groups: readLicGroups_() };
+}
+function licRestore_(req) {                      // adds ONE policy; never changes or deletes what is already there
+  var x = req.item || {};
+  var fields = readLicFields_(), groups = readLicGroups_(), nf = false, ng = false;
+  (Array.isArray(req.fields) ? req.fields : []).forEach(function (n) { n = String(n).trim().slice(0, 40); if (n && fields.indexOf(n) < 0) { fields.push(n); nf = true; } });
+  if (nf) rackCfgSet_('LicFields', '*', fields);
+  var gid = '';
+  (Array.isArray(req.groups) ? req.groups : []).forEach(function (q) {
+    if (!q || !q.id || !q.name) return;
+    var have = groups.filter(function (g) { return g.id === q.id || g.name.toLowerCase() === String(q.name).toLowerCase(); })[0];
+    if (!have) { have = { id: String(q.id), name: String(q.name).slice(0, 60) }; groups.push(have); ng = true; }
+    if (q.id === x.group) gid = have.id;
+  });
+  if (ng) rackCfgSet_('LicGroups', '*', groups);
+  var p = validLic_(x); p.group = gid;
+  var same = readLic_().some(function (y) { return y.id === x.id || (y.policyNo === p.policyNo && y.name === p.name && y.startDate === p.startDate); });
+  if (same) return { ok: true, added: 0 };
+  var sh = licSheet_(), row = sh.getLastRow() + 1, id = String(x.id || '');
+  var used = row > 2 ? sh.getRange(2, 7, row - 2, 1).getValues().map(function (r) { return String(r[0]); }) : [];
+  if (!/^[\w-]{4,40}$/.test(id) || used.indexOf(id) >= 0) id = Utilities.getUuid().slice(0, 8);
+  var rng = sh.getRange(row, 1, 1, 15);
+  rng.setNumberFormat('@');
+  rng.setValues([[p.name, p.policyNo, p.amount, p.startDate, p.endDate, p.freq, id, CTX.owner, p.dueDate,
+    p.policyName, p.totalAmount, p.nominee, p.phone, JSON.stringify(p.extra), p.group]]);
+  var pin = picIn_({ picFull: x.picFull, picThumb: x.pic });
+  if (pin && !pin.clear) picWrite_(sh, row, 16, pin);
+  licPpWrite_(sh, row, licPpIn_({ pp: (x.ppFull || []).map(function (f, i) { return { n: i + 1, full: f, thumb: (x.pp || [])[i] }; }).filter(function (o) { return o.full; }) }));
+  var paid = (Array.isArray(x.paid) ? x.paid : []).filter(function (m) { return /^\d{4}-\d{2}$/.test(m); }).slice(-240);
+  if (paid.length) PropertiesService.getScriptProperties().setProperty('LICPAID_' + id, JSON.stringify(paid));
+  return { ok: true, added: 1 };
 }
 function addLic_(req) {
   var p = validLic_(req);
