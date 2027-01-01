@@ -2067,12 +2067,24 @@ module.exports = function makeWhatsApp(o) {
     const jid = wm.key.remoteJid, k = kindText(wm.message);
     if (!/@(s\.whatsapp\.net|lid)$/.test(jid || '') || !k || k.kind !== 'text' || !/^qr$/i.test(String(k.text || '').trim())) return false;
     const at = tsOf(wm.messageTimestamp);
-    if (Date.now() - at > 120000) return false;                                   // never answer old messages
+    if (Date.now() - at > (wm.key.fromMe ? 120000 : 600000)) return false;          // never answer old messages
     if (wm.key.fromMe && (!(await selfChat(s, wm)) || (s.botSent && s.botSent.has(wm.key.id)) || at < (s.openAt || 0) - 2000)) return false;   // my own "qr" in someone else's chat does nothing
     if (qrSeen.has(wm.key.id)) return true;                                       // same message delivered twice
     qrSeen.add(wm.key.id); if (qrSeen.size > 300) qrSeen.delete(qrSeen.values().next().value);
-    try { await s.sock.sendMessage(jid, { image: fs.readFileSync(path.join(__dirname, 'my-qr.jpg')), mimetype: 'image/jpeg' }); }
-    catch (e) { warn('WhatsApp QR reply', e && e.message); }
+    let err = '';
+    const alt = wm.key.remoteJidAlt;                                              // phone-number id, when WhatsApp sent a hidden "@lid" id
+    for (const to of [jid, alt].filter(x => /@(s\.whatsapp\.net|lid)$/.test(x || ''))) {
+      try { await s.sock.sendMessage(to, { image: fs.readFileSync(path.join(__dirname, 'my-qr.jpg')), mimetype: 'image/jpeg' }); err = ''; break; }
+      catch (e) { err = String(e && e.message || e); warn('WhatsApp QR reply', err); }
+    }
+    if (!wm.key.fromMe) {                                                         // tell me in "Message yourself" what happened
+      try {
+        const me = String(s.sock.user && s.sock.user.id || '').split(/[:@]/)[0];
+        const who = String(alt || jid).split('@')[0];
+        const r = me && await s.sock.sendMessage(me + '@s.whatsapp.net', { text: (err ? '❌ QR nahi gaya: ' : '✅ QR bhej diya: ') + who + (err ? '\n' + err.slice(0, 200) : '') });
+        if (r && r.key && s.botSent) s.botSent.add(r.key.id);
+      } catch (e) { warn('WhatsApp QR note', e && e.message); }
+    }
     return true;
   }
   const flowSeen = new Set();
@@ -2263,7 +2275,7 @@ module.exports = function makeWhatsApp(o) {
     sock.ev.on('contacts.update', cs => cs.forEach(c => { addContact(s, c); const x = c.id && s.chats.get(c.id); if (x && (c.name || c.notify)) { if (c.name) x.name = c.name; else if (!x.name) x.pn = c.notify; } }));
     sock.ev.on('groups.update', gs => gs.forEach(g => { const x = g.id && s.chats.get(g.id); if (x && g.subject) x.name = g.subject; }));
     sock.ev.on('messages.upsert', ev => (ev.messages || []).forEach(wm => { addMsg(uid, s, wm.key && wm.key.remoteJid, wm, ev.type === 'notify'); const kt = wm.message && kindText(wm.message), lateHelp = !!kt && /^help$/i.test(String(kt.text || '').trim()) && Date.now() - tsOf(wm.messageTimestamp) < 900000;
-      if (ev.type === 'notify' || lateHelp) botIn(uid, s, wm); }));
+      if (ev.type === 'notify' || lateHelp || (!!kt && /^qr$/i.test(String(kt.text || '').trim()))) botIn(uid, s, wm); }));
     sock.ev.on('call', calls => (calls || []).forEach(cl => {        // incoming / missed WhatsApp calls show up in the chat like on WhatsApp Web
       try {
         const jid = cl.chatId && isChat(cl.chatId) ? cl.chatId : cl.from; if (!isChat(jid)) return;
